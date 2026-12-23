@@ -29,6 +29,12 @@ fn main() {
                 "set_account_favorite",
                 "resolve_episode_stream",
                 "fetch_episode_danmaku",
+                "get_update_state",
+                "check_for_updates",
+                "download_update",
+                "cancel_update_download",
+                "install_update",
+                "save_update_config",
             ]),
         ),
     )

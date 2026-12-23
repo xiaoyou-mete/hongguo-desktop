@@ -1119,6 +1119,390 @@
         color: #fff;
         white-space: nowrap;
       }
+      #hg-shortcut-modal .hg-modal-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        font-size: 12px !important;
+        color: #9ca3af;
+      }
+      #hg-shortcut-modal .hg-modal-foot-btn {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.07);
+        color: #f3f4f6;
+        height: 26px;
+        padding: 0 11px;
+        border-radius: 999px;
+        font-size: 12px !important;
+        line-height: 1 !important;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      #hg-shortcut-modal .hg-modal-foot-btn:hover {
+        background: rgba(255, 59, 92, 0.22);
+        border-color: rgba(255, 59, 92, 0.55);
+        color: #fff;
+      }
+
+      /* 在线更新浮层与新版本轻提示胶囊 */
+      #hg-update-pill {
+        position: fixed;
+        bottom: 20px;
+        right: 18px;
+        z-index: 2147483636;
+        display: none;
+        align-items: center;
+        gap: 7px;
+        height: 32px;
+        padding: 0 13px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 59, 92, 0.48);
+        background: rgba(22, 16, 20, 0.9);
+        color: #fff;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        cursor: pointer;
+        user-select: none;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        font-size: 12px !important;
+        line-height: 1 !important;
+        transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+      }
+      #hg-update-pill.show {
+        display: inline-flex;
+      }
+      #hg-update-pill:hover {
+        transform: translateY(-1px);
+        background: rgba(34, 20, 26, 0.96);
+        border-color: rgba(255, 59, 92, 0.8);
+      }
+      #hg-update-pill .hg-upd-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #ff3b5c;
+        box-shadow: 0 0 8px rgba(255, 59, 92, 0.9);
+        flex: 0 0 auto;
+      }
+      #hg-update-pill span {
+        font-size: 12px !important;
+        line-height: 1 !important;
+      }
+      html.hg-mini-mode #hg-update-pill {
+        display: none !important;
+      }
+
+      #hg-update-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.58);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        font-size: 12px !important;
+        line-height: 1.45 !important;
+      }
+      #hg-update-modal.open {
+        display: flex;
+      }
+      #hg-update-modal .hg-upd-card {
+        width: min(470px, calc(100vw - 32px));
+        max-height: calc(100vh - 48px);
+        overflow-y: auto;
+        box-sizing: border-box;
+        background: #17171c;
+        color: #f3f4f6;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+        padding: 16px 18px;
+        font-size: 12px !important;
+        line-height: 1.45 !important;
+      }
+      #hg-update-modal .hg-upd-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      #hg-update-modal .hg-upd-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      #hg-update-modal .hg-upd-title {
+        font-size: 15px !important;
+        font-weight: 600;
+        color: #fff;
+        line-height: 1.3 !important;
+      }
+      #hg-update-modal .hg-upd-badge {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #cbd5e1;
+        font-size: 11px !important;
+        line-height: 1 !important;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      }
+      #hg-update-modal .hg-upd-badge.is-accent {
+        background: rgba(255, 59, 92, 0.18);
+        border-color: rgba(255, 59, 92, 0.42);
+        color: #ff8fa3;
+      }
+      #hg-update-modal .hg-upd-badge.is-ok {
+        background: rgba(34, 197, 94, 0.16);
+        border-color: rgba(34, 197, 94, 0.35);
+        color: #86efac;
+      }
+      #hg-update-modal .hg-upd-close {
+        border: none;
+        background: rgba(255, 255, 255, 0.08);
+        color: #d1d5db;
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px !important;
+        line-height: 1 !important;
+        padding: 0;
+        flex: 0 0 auto;
+      }
+      #hg-update-modal .hg-upd-close:hover {
+        background: rgba(255, 255, 255, 0.18);
+        color: #fff;
+      }
+      #hg-update-modal .hg-upd-status-box {
+        padding: 12px 13px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.035);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        margin-bottom: 12px;
+      }
+      #hg-update-modal .hg-upd-status-box.is-error {
+        background: rgba(239, 68, 68, 0.1);
+        border-color: rgba(239, 68, 68, 0.32);
+      }
+      #hg-update-modal .hg-upd-status-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+        flex-wrap: wrap;
+      }
+      #hg-update-modal .hg-upd-status-title {
+        font-size: 13px !important;
+        font-weight: 600;
+        color: #fff;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+      #hg-update-modal .hg-upd-meta {
+        font-size: 11px !important;
+        color: #94a3b8;
+        margin-top: 4px;
+      }
+      #hg-update-modal .hg-upd-notes {
+        margin-top: 8px;
+        padding: 9px 10px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.28);
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        max-height: 136px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        font-size: 12px !important;
+        line-height: 1.55 !important;
+        color: #d1d5db;
+      }
+      #hg-update-modal .hg-upd-progress-wrap {
+        margin-top: 10px;
+      }
+      #hg-update-modal .hg-upd-progress-bar {
+        width: 100%;
+        height: 6px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+      #hg-update-modal .hg-upd-progress-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #ff3b5c, #ff6b81);
+        transition: width 0.14s linear;
+      }
+      #hg-update-modal .hg-upd-progress-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 5px;
+        font-size: 11px !important;
+        line-height: 1.4 !important;
+        color: #cbd5e1;
+        font-variant-numeric: tabular-nums;
+      }
+      #hg-update-modal .hg-upd-progress-meta span {
+        font-size: 11px !important;
+        line-height: 1.4 !important;
+      }
+      #hg-update-modal .hg-upd-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      #hg-update-modal .hg-upd-btn {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.07);
+        color: #e5e7eb;
+        height: 31px;
+        padding: 0 13px;
+        border-radius: 8px;
+        font-size: 12px !important;
+        font-weight: 500;
+        line-height: 1 !important;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      }
+      #hg-update-modal .hg-upd-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+      }
+      #hg-update-modal .hg-upd-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      #hg-update-modal .hg-upd-btn.is-primary {
+        background: #ff3b5c;
+        border-color: #ff3b5c;
+        color: #fff;
+      }
+      #hg-update-modal .hg-upd-btn.is-primary:hover:not(:disabled) {
+        background: #ff254a;
+        border-color: #ff254a;
+      }
+      #hg-update-modal .hg-upd-btn.is-ghost {
+        background: transparent;
+        border-color: rgba(255, 255, 255, 0.1);
+        color: #9ca3af;
+      }
+      #hg-update-modal .hg-upd-btn.is-ghost:hover:not(:disabled) {
+        color: #f3f4f6;
+        background: rgba(255, 255, 255, 0.06);
+      }
+      #hg-update-modal .hg-upd-settings {
+        padding-top: 11px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      #hg-update-modal .hg-upd-field {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      #hg-update-modal .hg-upd-label {
+        font-size: 12px !important;
+        color: #cbd5e1;
+        flex: 0 0 auto;
+      }
+      #hg-update-modal .hg-upd-select,
+      #hg-update-modal .hg-upd-input {
+        flex: 1;
+        min-width: 0;
+        height: 30px;
+        padding: 0 9px;
+        border-radius: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.06);
+        color: #f3f4f6;
+        font-size: 12px !important;
+        outline: none;
+        box-sizing: border-box;
+      }
+      #hg-update-modal .hg-upd-select option {
+        background: #1b1b22;
+        color: #f3f4f6;
+      }
+      #hg-update-modal .hg-upd-select:focus,
+      #hg-update-modal .hg-upd-input:focus {
+        border-color: rgba(255, 59, 92, 0.7);
+      }
+      #hg-update-modal .hg-upd-custom-row {
+        display: none;
+        align-items: center;
+        gap: 7px;
+      }
+      #hg-update-modal .hg-upd-custom-row.show {
+        display: flex;
+      }
+      #hg-update-modal .hg-upd-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: #cbd5e1;
+        font-size: 12px !important;
+        line-height: 1.4 !important;
+        cursor: pointer;
+        user-select: none;
+      }
+      #hg-update-modal .hg-upd-check span {
+        font-size: 12px !important;
+        line-height: 1.4 !important;
+        color: #cbd5e1;
+      }
+      #hg-update-modal .hg-upd-check input {
+        width: 14px !important;
+        height: 14px !important;
+        margin: 0 !important;
+        flex: 0 0 auto;
+        accent-color: #ff3b5c;
+        cursor: pointer;
+      }
+      #hg-update-modal .hg-upd-spin {
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.22);
+        border-top-color: #ff3b5c;
+        animation: hg-upd-rot 0.75s linear infinite;
+        flex: 0 0 auto;
+      }
+      @keyframes hg-upd-rot {
+        to { transform: rotate(360deg); }
+      }
 
       /* 官网非推荐页左下角播放记录轻量悬浮入口 */
       #hg-history-fab {
@@ -4822,6 +5206,10 @@
             <div class="hg-row"><span>打开 / 关闭播放记录（本机 + 云端）</span><kbd>H</kbd></div>
             <div class="hg-row"><span>打开 / 关闭此帮助面板</span><kbd>?</kbd></div>
           </div>
+          <div class="hg-modal-foot">
+            <span id="hg-help-version">当前版本</span>
+            <button class="hg-modal-foot-btn" id="hg-help-check-update" type="button">检查更新</button>
+          </div>
         </div>
       `;
       modal.addEventListener("click", (e) => {
@@ -4829,13 +5217,463 @@
           modal.classList.remove("open");
         }
       });
+      const updBtn = modal.querySelector("#hg-help-check-update");
+      if (updBtn) {
+        updBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          modal.classList.remove("open");
+          openUpdateModal(true);
+        });
+      }
       document.body.appendChild(modal);
     }
     if (!modal) return;
+    const verEl = modal.querySelector("#hg-help-version");
+    if (verEl && updateUi.snapshot?.current_version) {
+      verEl.textContent = `当前版本 v${updateUi.snapshot.current_version}`;
+    }
     if (typeof forceState === "boolean") {
       modal.classList.toggle("open", forceState);
     } else {
       modal.classList.toggle("open");
+    }
+  }
+
+  const updateUi = {
+    open: false,
+    snapshot: null,
+  };
+
+  function formatByteSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return "0 B";
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function ensureUpdatePill() {
+    if (!document.body) return null;
+    let pill = document.getElementById("hg-update-pill");
+    if (!pill) {
+      pill = document.createElement("button");
+      pill.id = "hg-update-pill";
+      pill.type = "button";
+      pill.title = "点击查看新版本并在线更新";
+      const dot = document.createElement("span");
+      dot.className = "hg-upd-dot";
+      const text = document.createElement("span");
+      text.id = "hg-update-pill-text";
+      pill.appendChild(dot);
+      pill.appendChild(text);
+      pill.addEventListener("click", () => openUpdateModal(false));
+      document.body.appendChild(pill);
+    }
+    return pill;
+  }
+
+  function syncUpdatePill() {
+    const pill = ensureUpdatePill();
+    if (!pill) return;
+    const snap = updateUi.snapshot;
+    const textEl = pill.querySelector("#hg-update-pill-text");
+    if (!snap || !snap.update || updateUi.open || desktopState.mini_mode) {
+      pill.classList.remove("show");
+      return;
+    }
+    const st = snap.status;
+    let label = "";
+    if (st === "downloading") {
+      const pct = Math.round(Number(snap.percent) || 0);
+      label = `更新下载中 ${pct}%`;
+    } else if (st === "verifying") {
+      label = "更新校验中...";
+    } else if (st === "ready") {
+      label = `v${snap.update.version} 已就绪 · 点击安装`;
+    } else if (st === "available" && snap.silent_available) {
+      label = `发现新版本 v${snap.update.version}`;
+    }
+    if (label && textEl) {
+      textEl.textContent = label;
+      pill.classList.add("show");
+    } else {
+      pill.classList.remove("show");
+    }
+  }
+
+  function ensureUpdateModal() {
+    if (!document.body) return null;
+    let modal = document.getElementById("hg-update-modal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "hg-update-modal";
+      modal.innerHTML = `
+        <div class="hg-upd-card" role="dialog" aria-label="检查更新">
+          <div class="hg-upd-head">
+            <div class="hg-upd-title-wrap">
+              <div class="hg-upd-title">在线更新</div>
+              <span class="hg-upd-badge" id="hg-upd-cur-ver">v--</span>
+              <span class="hg-upd-badge" id="hg-upd-plat"></span>
+            </div>
+            <button class="hg-upd-close" type="button" aria-label="关闭">✕</button>
+          </div>
+          <div class="hg-upd-status-box" id="hg-upd-status-box">
+            <div class="hg-upd-status-head">
+              <div class="hg-upd-status-title" id="hg-upd-status-title">准备检查更新</div>
+              <span class="hg-upd-badge" id="hg-upd-status-badge" style="display:none"></span>
+            </div>
+            <div class="hg-upd-meta" id="hg-upd-meta"></div>
+            <div class="hg-upd-notes" id="hg-upd-notes" style="display:none"></div>
+            <div class="hg-upd-progress-wrap" id="hg-upd-progress-wrap" style="display:none">
+              <div class="hg-upd-progress-bar"><div class="hg-upd-progress-fill" id="hg-upd-progress-fill"></div></div>
+              <div class="hg-upd-progress-meta">
+                <span id="hg-upd-progress-left">0%</span>
+                <span id="hg-upd-progress-right"></span>
+              </div>
+            </div>
+          </div>
+          <div class="hg-upd-actions" id="hg-upd-actions"></div>
+          <div class="hg-upd-settings">
+            <div class="hg-upd-field">
+              <label class="hg-upd-label" for="hg-upd-mirror-select">国内加速镜像</label>
+              <select class="hg-upd-select" id="hg-upd-mirror-select"></select>
+            </div>
+            <div class="hg-upd-custom-row" id="hg-upd-custom-row">
+              <input class="hg-upd-input" id="hg-upd-custom-input" type="url" placeholder="自定义镜像前缀，如 https://gh-proxy.com/" />
+              <button class="hg-upd-btn" id="hg-upd-custom-save" type="button">保存</button>
+            </div>
+            <label class="hg-upd-check">
+              <input type="checkbox" id="hg-upd-auto-check" checked />
+              <span>启动时及每 6 小时自动静默检查新版本</span>
+            </label>
+          </div>
+        </div>
+      `;
+
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal || e.target.closest(".hg-upd-close")) {
+          closeUpdateModal();
+        }
+      });
+
+      const mirrorSelect = modal.querySelector("#hg-upd-mirror-select");
+      const customRow = modal.querySelector("#hg-upd-custom-row");
+      const customInput = modal.querySelector("#hg-upd-custom-input");
+      const customSave = modal.querySelector("#hg-upd-custom-save");
+      const autoCheck = modal.querySelector("#hg-upd-auto-check");
+
+      mirrorSelect.addEventListener("change", () => {
+        const mode = mirrorSelect.value;
+        customRow.classList.toggle("show", mode === "custom");
+        if (mode === "custom") {
+          customInput.focus();
+          return;
+        }
+        invoke("save_update_config", { patch: { mirror_mode: mode } })
+          .then((snap) => onUpdateState(snap))
+          .catch((err) => showToast(String(err || "保存镜像设置失败")));
+      });
+
+      const saveCustomMirror = () => {
+        const raw = (customInput.value || "").trim();
+        invoke("save_update_config", {
+          patch: { mirror_mode: "custom", custom_mirror: raw },
+        })
+          .then((snap) => {
+            onUpdateState(snap);
+            showToast("已保存自定义镜像地址");
+          })
+          .catch((err) => showToast(String(err || "自定义镜像地址无效")));
+      };
+      customSave.addEventListener("click", saveCustomMirror);
+      customInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          saveCustomMirror();
+        }
+      });
+
+      autoCheck.addEventListener("change", () => {
+        invoke("save_update_config", {
+          patch: { auto_check: !!autoCheck.checked },
+        })
+          .then((snap) => onUpdateState(snap))
+          .catch(() => {});
+      });
+
+      document.body.appendChild(modal);
+    }
+    return modal;
+  }
+
+  function renderUpdateModal() {
+    const modal = document.getElementById("hg-update-modal");
+    const snap = updateUi.snapshot;
+    if (!modal || !snap) return;
+
+    const curVerEl = modal.querySelector("#hg-upd-cur-ver");
+    const platEl = modal.querySelector("#hg-upd-plat");
+    const boxEl = modal.querySelector("#hg-upd-status-box");
+    const titleEl = modal.querySelector("#hg-upd-status-title");
+    const badgeEl = modal.querySelector("#hg-upd-status-badge");
+    const metaEl = modal.querySelector("#hg-upd-meta");
+    const notesEl = modal.querySelector("#hg-upd-notes");
+    const progWrap = modal.querySelector("#hg-upd-progress-wrap");
+    const progFill = modal.querySelector("#hg-upd-progress-fill");
+    const progLeft = modal.querySelector("#hg-upd-progress-left");
+    const progRight = modal.querySelector("#hg-upd-progress-right");
+    const actionsEl = modal.querySelector("#hg-upd-actions");
+    const mirrorSelect = modal.querySelector("#hg-upd-mirror-select");
+    const customRow = modal.querySelector("#hg-upd-custom-row");
+    const customInput = modal.querySelector("#hg-upd-custom-input");
+    const autoCheck = modal.querySelector("#hg-upd-auto-check");
+
+    curVerEl.textContent = `当前 v${snap.current_version}`;
+    platEl.textContent = snap.platform_label || snap.platform || "";
+
+    // Populate mirror dropdown once
+    if (mirrorSelect.options.length === 0 && Array.isArray(snap.mirrors)) {
+      const autoOpt = document.createElement("option");
+      autoOpt.value = "auto";
+      autoOpt.textContent = "自动优选（国内镜像优先，失败自动切换）";
+      mirrorSelect.appendChild(autoOpt);
+      for (const m of snap.mirrors) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.prefix ? `${m.name} (${m.prefix.replace(/^https?:\/\/|\/$/g, "")})` : m.name;
+        mirrorSelect.appendChild(opt);
+      }
+      const customOpt = document.createElement("option");
+      customOpt.value = "custom";
+      customOpt.textContent = "自定义镜像前缀...";
+      mirrorSelect.appendChild(customOpt);
+    }
+
+    const mode = snap.config?.mirror_mode || "auto";
+    if (document.activeElement !== mirrorSelect) {
+      mirrorSelect.value = mode;
+    }
+    customRow.classList.toggle("show", mode === "custom");
+    if (document.activeElement !== customInput) {
+      customInput.value = snap.config?.custom_mirror || "";
+    }
+    autoCheck.checked = snap.config?.auto_check !== false;
+
+    boxEl.classList.toggle("is-error", snap.status === "error");
+    titleEl.textContent = "";
+    badgeEl.style.display = "none";
+    badgeEl.className = "hg-upd-badge";
+    metaEl.textContent = "";
+    notesEl.style.display = "none";
+    progWrap.style.display = "none";
+    actionsEl.textContent = "";
+
+    const addActionBtn = (label, cls, onClick, disabled = false) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `hg-upd-btn ${cls || ""}`.trim();
+      btn.textContent = label;
+      btn.disabled = !!disabled;
+      btn.addEventListener("click", onClick);
+      actionsEl.appendChild(btn);
+      return btn;
+    };
+
+    const st = snap.status;
+    const upd = snap.update;
+
+    if (st === "checking") {
+      const sp = document.createElement("span");
+      sp.className = "hg-upd-spin";
+      titleEl.appendChild(sp);
+      titleEl.appendChild(document.createTextNode("正在通过国内镜像检查最新版本..."));
+      metaEl.textContent = "将自动优选最快的国内 GitHub 镜像节点";
+      addActionBtn("检查中...", "is-primary", () => {}, true);
+    } else if (st === "up_to_date") {
+      titleEl.textContent = "当前已是最新版本";
+      badgeEl.textContent = `v${snap.current_version}`;
+      badgeEl.classList.add("is-ok");
+      badgeEl.style.display = "inline-flex";
+      const mirrorTip = snap.active_mirror ? `检查通道：${snap.active_mirror}` : "";
+      metaEl.textContent = mirrorTip || "暂无可用更新";
+      addActionBtn("重新检查", "is-primary", () => triggerCheckUpdates(true));
+    } else if (st === "error") {
+      titleEl.textContent = "更新失败";
+      metaEl.textContent = snap.error || "网络连接异常，请稍后重试";
+      addActionBtn("重试检查", "is-primary", () => triggerCheckUpdates(true));
+      if (mode !== "auto") {
+        addActionBtn("切换为自动优选镜像", "", () => {
+          invoke("save_update_config", { patch: { mirror_mode: "auto" } })
+            .then((s) => {
+              onUpdateState(s);
+              triggerCheckUpdates(true);
+            })
+            .catch(() => {});
+        });
+      }
+      if (upd?.manual_download_url) {
+        addActionBtn("浏览器手动下载", "is-ghost", () => {
+          invoke("open_external_url", { url: upd.manual_download_url }).catch(() => {});
+        });
+      } else {
+        addActionBtn("打开 GitHub 发布页", "is-ghost", () => {
+          invoke("open_external_url", {
+            url: "https://github.com/xiaoyou-mete/hongguo-desktop/releases/latest",
+          }).catch(() => {});
+        });
+      }
+    } else if (upd && (st === "available" || st === "downloading" || st === "verifying" || st === "ready" || st === "installing")) {
+      if (st === "downloading") {
+        const sp = document.createElement("span");
+        sp.className = "hg-upd-spin";
+        titleEl.appendChild(sp);
+        titleEl.appendChild(document.createTextNode(`正在下载 v${upd.version}`));
+      } else if (st === "verifying") {
+        const sp = document.createElement("span");
+        sp.className = "hg-upd-spin";
+        titleEl.appendChild(sp);
+        titleEl.appendChild(document.createTextNode("正在校验 SHA-256 完整性..."));
+      } else if (st === "ready") {
+        titleEl.textContent = `v${upd.version} 已下载并校验完成`;
+      } else if (st === "installing") {
+        const sp = document.createElement("span");
+        sp.className = "hg-upd-spin";
+        titleEl.appendChild(sp);
+        titleEl.appendChild(document.createTextNode("正在安装新版本..."));
+      } else {
+        titleEl.textContent = `发现新版本 v${upd.version}`;
+      }
+
+      badgeEl.textContent = upd.prerelease
+        ? `v${snap.current_version} → v${upd.version} (Pre)`
+        : `v${snap.current_version} → v${upd.version}`;
+      badgeEl.classList.add(st === "ready" ? "is-ok" : "is-accent");
+      badgeEl.style.display = "inline-flex";
+
+      const metaParts = [];
+      if (upd.asset?.size > 0) metaParts.push(`大小 ${formatByteSize(upd.asset.size)}`);
+      if (snap.active_mirror) metaParts.push(`通道：${snap.active_mirror}`);
+      if (upd.asset?.sha256) metaParts.push("SHA-256 校验");
+      if (upd.install_hint) metaParts.push(upd.install_hint);
+      metaEl.textContent = metaParts.join(" · ");
+
+      if (upd.notes && upd.notes.trim()) {
+        notesEl.textContent = upd.notes.trim();
+        notesEl.style.display = "block";
+      }
+
+      if (st === "downloading" || st === "verifying" || st === "ready") {
+        progWrap.style.display = "block";
+        const pct = Math.max(0, Math.min(100, Number(snap.percent) || 0));
+        progFill.style.width = `${pct.toFixed(1)}%`;
+        const dlText = `${formatByteSize(snap.downloaded_bytes)} / ${formatByteSize(snap.total_bytes || upd.asset?.size || 0)}`;
+        progLeft.textContent = `${pct.toFixed(1)}% · ${dlText}`;
+        progRight.textContent =
+          st === "downloading" && snap.speed_bps > 0
+            ? `${formatByteSize(snap.speed_bps)}/s`
+            : st === "verifying"
+            ? "校验中"
+            : st === "ready"
+            ? "校验通过"
+            : "";
+      }
+
+      if (st === "available") {
+        addActionBtn("立即下载更新", "is-primary", () => {
+          invoke("download_update")
+            .then((s) => onUpdateState(s))
+            .catch((err) => showToast(String(err || "启动下载失败")));
+        });
+        addActionBtn("浏览器下载", "", () => {
+          invoke("open_external_url", { url: upd.manual_download_url }).catch(() => {});
+        });
+        addActionBtn("跳过此版本", "is-ghost", () => {
+          invoke("save_update_config", { patch: { ignored_version: upd.version } })
+            .then((s) => {
+              onUpdateState(s);
+              closeUpdateModal();
+              showToast(`已跳过 v${upd.version}`);
+            })
+            .catch(() => {});
+        });
+      } else if (st === "downloading") {
+        addActionBtn("取消下载", "", () => {
+          invoke("cancel_update_download")
+            .then((s) => onUpdateState(s))
+            .catch(() => {});
+        });
+      } else if (st === "verifying") {
+        addActionBtn("校验完整性中...", "is-primary", () => {}, true);
+      } else if (st === "ready") {
+        const btnLabel = upd.can_auto_install ? "立即安装并重启" : "打开安装包";
+        addActionBtn(btnLabel, "is-primary", () => {
+          invoke("install_update")
+            .then((res) => {
+              if (res?.message) showToast(res.message);
+            })
+            .catch((err) => showToast(String(err || "安装失败")));
+        });
+        addActionBtn("查看发布页", "is-ghost", () => {
+          invoke("open_external_url", { url: upd.release_url }).catch(() => {});
+        });
+      } else if (st === "installing") {
+        addActionBtn("正在启动安装...", "is-primary", () => {}, true);
+      }
+    } else {
+      titleEl.textContent = "点击检查是否有新版本";
+      metaEl.textContent = "支持国内 GitHub 镜像加速检测与下载";
+      addActionBtn("立即检查更新", "is-primary", () => triggerCheckUpdates(true));
+    }
+  }
+
+  function triggerCheckUpdates(manual = true) {
+    invoke("check_for_updates", { manual: !!manual })
+      .then((snap) => onUpdateState(snap))
+      .catch((err) => {
+        if (manual) {
+          invoke("get_update_state")
+            .then((snap) => onUpdateState(snap))
+            .catch(() => {});
+          if (err) showToast(String(err));
+        }
+      });
+  }
+
+  function openUpdateModal(autoCheck = false) {
+    const modal = ensureUpdateModal();
+    if (!modal) return;
+    updateUi.open = true;
+    modal.classList.add("open");
+    syncUpdatePill();
+    invoke("get_update_state")
+      .then((snap) => {
+        onUpdateState(snap);
+        if (
+          autoCheck &&
+          !["downloading", "verifying", "installing", "ready"].includes(snap?.status)
+        ) {
+          triggerCheckUpdates(true);
+        }
+      })
+      .catch(() => {
+        if (autoCheck) triggerCheckUpdates(true);
+      });
+  }
+
+  function closeUpdateModal() {
+    updateUi.open = false;
+    const modal = document.getElementById("hg-update-modal");
+    if (modal) modal.classList.remove("open");
+    syncUpdatePill();
+  }
+
+  function onUpdateState(snap) {
+    if (!snap) return;
+    updateUi.snapshot = snap;
+    syncUpdatePill();
+    if (updateUi.open) {
+      renderUpdateModal();
     }
   }
 
@@ -4859,6 +5697,11 @@
             target.isContentEditable);
 
         if (e.key === "Escape") {
+          if (updateUi.open) {
+            closeUpdateModal();
+            e.preventDefault();
+            return;
+          }
           const helpModal = document.getElementById("hg-shortcut-modal");
           if (helpModal && helpModal.classList.contains("open")) {
             helpModal.classList.remove("open");
@@ -5058,6 +5901,8 @@
     showToast,
     toggleHelp: toggleHelpModal,
     toggleHistory: toggleHistoryModal,
+    openUpdateModal,
+    onUpdateState,
     openFullPlayer,
     closeFullPlayer,
     requestOpenMini,
@@ -5075,6 +5920,7 @@
       applyRootClasses();
       syncFullPlayerHeaderButtons();
       syncHistoryFab();
+      syncUpdatePill();
       if (desktopState.mini_mode) {
         dmStopLoop();
       } else if (fullPlayer.open && danmakuState.settings.enabled) {
@@ -5118,6 +5964,10 @@
         <button class="hg-hint-action" id="hg-hint-open-help" type="button" title="按 ? 查看全部快捷键">
           <kbd>?</kbd><span>快捷键</span>
         </button>
+        <span class="hg-hint-sep"></span>
+        <button class="hg-hint-action" id="hg-hint-check-update" type="button" title="检查在线更新">
+          <span>更新</span>
+        </button>
       `;
       el.querySelector("#hg-hint-open-player").addEventListener("click", () => {
         openFullPlayer();
@@ -5127,6 +5977,9 @@
       });
       el.querySelector("#hg-hint-open-help").addEventListener("click", () => {
         toggleHelpModal();
+      });
+      el.querySelector("#hg-hint-check-update").addEventListener("click", () => {
+        openUpdateModal(true);
       });
       document.body.appendChild(el);
     }
@@ -5261,6 +6114,10 @@
 
     invoke("get_desktop_state")
       .then((snap) => window.__HONGGUO_DESKTOP__.syncState(snap))
+      .catch(() => {});
+
+    invoke("get_update_state")
+      .then((snap) => onUpdateState(snap))
       .catch(() => {});
   }
 

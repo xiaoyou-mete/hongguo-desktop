@@ -36,6 +36,12 @@
     "allow-set-series-like",
     "allow-set-account-favorite",
     "allow-resolve-episode-stream",
-    "allow-fetch-episode-danmaku"
+    "allow-fetch-episode-danmaku",
+    "allow-get-update-state",
+    "allow-check-for-updates",
+    "allow-download-update",
+    "allow-cancel-update-download",
+    "allow-install-update",
+    "allow-save-update-config"
   ]
 }

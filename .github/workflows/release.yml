@@ -17,12 +17,18 @@ jobs:
         include:
           - platform: macos-latest
             args: "--target aarch64-apple-darwin"
+            target: aarch64-apple-darwin
+            update_platform: darwin-aarch64
             label: macos-arm64
           - platform: macos-latest
             args: "--target x86_64-apple-darwin"
+            target: x86_64-apple-darwin
+            update_platform: darwin-x86_64
             label: macos-x64
           - platform: windows-latest
             args: ""
+            target: ""
+            update_platform: windows-x86_64
             label: windows-x64
 
     runs-on: ${{ matrix.platform }}
@@ -57,8 +63,42 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "红果短剧桌面端 v__VERSION__"
-          releaseBody: "macOS (.dmg) 与 Windows (.exe / .msi) 双端安装包。"
+          releaseBody: "macOS (.dmg) 与 Windows (.exe / .msi) 双端安装包，支持客户端内通过国内镜像在线更新。"
           releaseDraft: true
           prerelease: false
           assetNamePattern: "hongguo-desktop_[version]_[platform]_[arch].[ext]"
           args: ${{ matrix.args }}
+
+      - name: Package updater artifacts & checksums
+        run: node scripts/collect-update-artifact.mjs --platform "${{ matrix.update_platform }}" --target "${{ matrix.target }}" --out update-artifacts
+
+      - name: Upload updater metadata artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-${{ matrix.update_platform }}
+          path: update-artifacts/
+          if-no-files-found: error
+
+  publish-update-manifest:
+    needs: [build-tauri]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Download updater artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: update-*
+          path: update-artifacts
+          merge-multiple: true
+
+      - name: Publish updater archives & latest-update.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/publish-update-manifest.mjs update-artifacts

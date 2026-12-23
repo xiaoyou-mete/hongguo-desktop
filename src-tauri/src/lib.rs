@@ -1,5 +1,6 @@
 mod hg;
 mod state;
+mod updater;
 
 use hg::{
     account::{
@@ -14,6 +15,7 @@ use state::{
     AppState, DesktopStateSnapshot, MiniProgressUpdate, MiniSession, MINI_HEIGHT, MINI_LAND_HEIGHT,
     MINI_LAND_WIDTH, MINI_WIDTH,
 };
+use updater::{InstallResult, UpdateConfigPatch, UpdateSnapshot, UpdaterState};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -130,7 +132,7 @@ fn show_and_focus_main(app: &AppHandle) {
     }
 }
 
-fn capture_normal_bounds(win: &WebviewWindow, state: &AppState) {
+pub(crate) fn capture_normal_bounds(win: &WebviewWindow, state: &AppState) {
     let mut guard = state.inner.lock().unwrap();
     if win.is_minimized().unwrap_or(false) || win.is_fullscreen().unwrap_or(false) {
         return;
@@ -978,6 +980,55 @@ async fn resolve_episode_stream(
         .await
 }
 
+#[tauri::command]
+fn get_update_state(updater: tauri::State<'_, Arc<UpdaterState>>) -> UpdateSnapshot {
+    updater.snapshot()
+}
+
+#[tauri::command]
+async fn check_for_updates(
+    app: AppHandle,
+    updater: tauri::State<'_, Arc<UpdaterState>>,
+    manual: Option<bool>,
+) -> Result<UpdateSnapshot, String> {
+    updater::check_for_updates(&app, &updater, manual.unwrap_or(true)).await
+}
+
+#[tauri::command]
+fn download_update(
+    app: AppHandle,
+    updater: tauri::State<'_, Arc<UpdaterState>>,
+) -> Result<UpdateSnapshot, String> {
+    updater::start_download_update(app, updater.inner().clone())
+}
+
+#[tauri::command]
+fn cancel_update_download(
+    app: AppHandle,
+    updater: tauri::State<'_, Arc<UpdaterState>>,
+) -> UpdateSnapshot {
+    updater.cancel_download(&app)
+}
+
+#[tauri::command]
+async fn install_update(
+    app: AppHandle,
+    updater: tauri::State<'_, Arc<UpdaterState>>,
+) -> Result<InstallResult, String> {
+    updater::install_downloaded_update(&app, &updater).await
+}
+
+#[tauri::command]
+fn save_update_config(
+    app: AppHandle,
+    updater: tauri::State<'_, Arc<UpdaterState>>,
+    patch: UpdateConfigPatch,
+) -> Result<UpdateSnapshot, String> {
+    let snap = updater.save_config(patch)?;
+    updater::push_update_state(&app, &snap);
+    Ok(snap)
+}
+
 fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
     let show_item = MenuItem::with_id(app, "tray_show", "显示 / 隐藏窗口", true, None::<&str>)?;
     let pin_item = CheckMenuItem::with_id(app, "tray_pin", "窗口置顶", true, false, None::<&str>)?;
@@ -994,6 +1045,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
     let mute_item = MenuItem::with_id(app, "tray_pause", "暂停并静音", true, None::<&str>)?;
     let home_item = MenuItem::with_id(app, "tray_home", "返回首页", true, None::<&str>)?;
     let reload_item = MenuItem::with_id(app, "tray_reload", "刷新页面", true, None::<&str>)?;
+    let update_item = MenuItem::with_id(app, "tray_update", "检查更新...", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "tray_quit", "退出红果短剧", true, None::<&str>)?;
@@ -1009,6 +1061,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
             &mute_item,
             &home_item,
             &reload_item,
+            &update_item,
             &sep2,
             &quit_item,
         ],
@@ -1041,6 +1094,12 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
             "tray_reload" => {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.eval("window.location.reload();");
+                }
+            }
+            "tray_update" => {
+                show_and_focus_main(app);
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.eval("window.__HONGGUO_DESKTOP__?.openUpdateModal(true);");
                 }
             }
             "tray_quit" => {
@@ -1101,6 +1160,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
 fn setup_macos_menu(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::Submenu;
     let about = PredefinedMenuItem::about(app, Some("关于红果短剧桌面端"), None)?;
+    let check_update = MenuItem::with_id(app, "menu_update", "检查更新...", true, None::<&str>)?;
     let hide = PredefinedMenuItem::hide(app, Some("隐藏红果短剧"))?;
     let hide_others = PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?;
     let show_all = PredefinedMenuItem::show_all(app, Some("全部显示"))?;
@@ -1112,6 +1172,7 @@ fn setup_macos_menu(app: &AppHandle) -> tauri::Result<()> {
         true,
         &[
             &about,
+            &check_update,
             &PredefinedMenuItem::separator(app)?,
             &hide,
             &hide_others,
@@ -1182,6 +1243,12 @@ fn setup_macos_menu(app: &AppHandle) -> tauri::Result<()> {
     app.set_menu(menu)?;
 
     app.on_menu_event(|app, event| match event.id().as_ref() {
+        "menu_update" => {
+            show_and_focus_main(app);
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.eval("window.__HONGGUO_DESKTOP__?.openUpdateModal(true);");
+            }
+        }
         "menu_quit" => {
             let state = app.state::<AppState>();
             if let Some(win) = app.get_webview_window("main") {
@@ -1375,12 +1442,20 @@ pub fn run() {
             set_account_favorite,
             resolve_episode_stream,
             fetch_episode_danmaku,
+            get_update_state,
+            check_for_updates,
+            download_update,
+            cancel_update_download,
+            install_update,
+            save_update_config,
         ])
         .setup(|app| {
             let handle = app.handle();
             app.manage(AppState::load(handle));
             let config_dir = handle.path().app_config_dir().ok();
             app.manage(HgEngine::start_with_config_dir(config_dir));
+            let updater_state = UpdaterState::load(handle);
+            app.manage(updater_state.clone());
 
             let tray_handles = setup_tray(handle)?;
             app.manage(tray_handles);
@@ -1391,6 +1466,7 @@ pub fn run() {
             setup_global_shortcuts(handle);
             create_main_window(handle)?;
             start_mini_autohide_watcher(handle);
+            updater::spawn_startup_auto_check(handle.clone(), updater_state);
 
             Ok(())
         })
