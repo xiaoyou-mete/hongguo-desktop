@@ -21,6 +21,8 @@ fn main() {
                 "fetch_full_episodes",
                 "prefetch_series",
                 "get_cloud_progress",
+                "get_cloud_watch_history",
+                "delete_cloud_watch_history",
                 "sync_cloud_progress",
                 "get_series_reaction_status",
                 "set_series_like",

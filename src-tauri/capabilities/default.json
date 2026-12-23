@@ -29,6 +29,8 @@
     "allow-fetch-full-episodes",
     "allow-prefetch-series",
     "allow-get-cloud-progress",
+    "allow-get-cloud-watch-history",
+    "allow-delete-cloud-watch-history",
     "allow-sync-cloud-progress",
     "allow-get-series-reaction-status",
     "allow-set-series-like",

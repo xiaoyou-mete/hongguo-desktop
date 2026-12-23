@@ -1119,6 +1119,439 @@
         color: #fff;
         white-space: nowrap;
       }
+
+      /* 官网非推荐页左下角播放记录轻量悬浮入口 */
+      #hg-history-fab {
+        position: fixed;
+        bottom: 20px;
+        left: 18px;
+        z-index: 2147483635;
+        display: none;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 11px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(18, 18, 22, 0.78);
+        color: rgba(255, 255, 255, 0.86);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        cursor: pointer;
+        user-select: none;
+        opacity: 0.82;
+        transition: opacity 0.18s ease, background 0.18s ease, border-color 0.18s ease, transform 0.16s ease;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        font-size: 12px !important;
+        line-height: 1 !important;
+      }
+      #hg-history-fab.show {
+        display: inline-flex;
+      }
+      #hg-history-fab:hover {
+        opacity: 1;
+        background: rgba(26, 26, 33, 0.94);
+        border-color: rgba(255, 255, 255, 0.26);
+        color: #fff;
+        transform: translateY(-1px);
+      }
+      #hg-history-fab svg {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 auto;
+      }
+      #hg-history-fab span {
+        font-size: 12px !important;
+        line-height: 1 !important;
+        font-weight: 500 !important;
+      }
+      #hg-history-fab kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        color: #fff;
+        font-size: 10px !important;
+        line-height: 1 !important;
+        font-weight: 600 !important;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      }
+      html.hg-fullplay-open #hg-history-fab,
+      html.hg-mini-mode #hg-history-fab {
+        display: none !important;
+      }
+
+      /* 播放器顶栏记录按钮 */
+      .hg-fp-btn.hg-fp-history-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 26px;
+        padding: 0 10px;
+        font-size: 12px !important;
+        line-height: 1 !important;
+      }
+      .hg-fp-btn.hg-fp-history-btn svg {
+        width: 13px;
+        height: 13px;
+        flex: 0 0 auto;
+      }
+      .hg-fp-btn.hg-fp-history-btn span {
+        font-size: 12px !important;
+        line-height: 1 !important;
+        font-weight: 500 !important;
+      }
+
+      /* 播放记录右侧抽屉面板 */
+      #hg-history-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483644;
+        display: none;
+        justify-content: flex-end;
+        background: rgba(0, 0, 0, 0.52);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+        font-size: 12px !important;
+        line-height: 1.4 !important;
+      }
+      #hg-history-modal.open {
+        display: flex;
+      }
+      #hg-history-modal .hg-hist-drawer {
+        width: min(440px, 94vw);
+        height: 100%;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        background: #141419;
+        color: #f3f4f6;
+        border-left: 1px solid rgba(255, 255, 255, 0.11);
+        box-shadow: -18px 0 48px rgba(0, 0, 0, 0.6);
+      }
+      #hg-history-modal .hg-hist-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 14px 16px 12px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        flex: 0 0 auto;
+      }
+      #hg-history-modal .hg-hist-title-group {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+      #hg-history-modal .hg-hist-title-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      #hg-history-modal .hg-hist-title {
+        font-size: 15px !important;
+        line-height: 1.3 !important;
+        font-weight: 600 !important;
+        color: #fff;
+      }
+      #hg-history-modal .hg-hist-count {
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.09);
+        color: #cbd5e1;
+        font-size: 11px !important;
+        line-height: 1.4 !important;
+      }
+      #hg-history-modal .hg-hist-sub {
+        font-size: 11px !important;
+        line-height: 1.3 !important;
+        color: #94a3b8;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #hg-history-modal .hg-hist-sub.is-cloud {
+        color: #4ade80;
+      }
+      #hg-history-modal .hg-hist-sub.is-warn {
+        color: #fbbf24;
+      }
+      #hg-history-modal .hg-hist-head-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 auto;
+      }
+      #hg-history-modal .hg-hist-icon-btn {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.06);
+        color: #d1d5db;
+        height: 28px;
+        padding: 0 9px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        cursor: pointer;
+        font-size: 11px !important;
+        line-height: 1 !important;
+        transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+      #hg-history-modal .hg-hist-icon-btn:hover {
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+      }
+      #hg-history-modal .hg-hist-icon-btn.is-danger {
+        border-color: rgba(248, 113, 113, 0.45);
+        background: rgba(239, 68, 68, 0.18);
+        color: #fca5a5;
+      }
+      #hg-history-modal .hg-hist-icon-btn svg {
+        width: 13px;
+        height: 13px;
+      }
+      #hg-history-modal .hg-hist-icon-btn.is-spinning svg {
+        animation: hgSpin 0.8s linear infinite;
+      }
+      #hg-history-modal .hg-hist-close {
+        width: 28px;
+        padding: 0;
+        border-radius: 999px;
+      }
+      #hg-history-modal .hg-hist-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 16px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        flex: 0 0 auto;
+      }
+      #hg-history-modal .hg-hist-tabs {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      #hg-history-modal .hg-hist-tab {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.04);
+        color: #cbd5e1;
+        height: 26px;
+        padding: 0 11px;
+        border-radius: 999px;
+        cursor: pointer;
+        font-size: 12px !important;
+        line-height: 1 !important;
+        transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+      #hg-history-modal .hg-hist-tab:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+      }
+      #hg-history-modal .hg-hist-tab.active {
+        background: rgba(255, 59, 92, 0.2);
+        border-color: rgba(255, 59, 92, 0.55);
+        color: #ff9eb0;
+        font-weight: 600 !important;
+      }
+      #hg-history-modal .hg-hist-search {
+        width: 100%;
+        box-sizing: border-box;
+        height: 32px;
+        padding: 0 11px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        background: rgba(255, 255, 255, 0.05);
+        color: #f3f4f6;
+        outline: none;
+        font-size: 12px !important;
+        line-height: 1.4 !important;
+      }
+      #hg-history-modal .hg-hist-search:focus {
+        border-color: rgba(255, 59, 92, 0.6);
+        background: rgba(255, 255, 255, 0.08);
+      }
+      #hg-history-modal .hg-hist-search::placeholder {
+        color: #64748b;
+      }
+      #hg-history-modal .hg-hist-list {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 8px 10px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      #hg-history-modal .hg-hist-item {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(255, 255, 255, 0.025);
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      #hg-history-modal .hg-hist-item:hover {
+        background: rgba(255, 255, 255, 0.075);
+        border-color: rgba(255, 255, 255, 0.14);
+      }
+      #hg-history-modal .hg-hist-item.is-playing {
+        border-color: rgba(255, 59, 92, 0.45);
+        background: rgba(255, 59, 92, 0.08);
+      }
+      #hg-history-modal .hg-hist-cover {
+        width: 44px;
+        height: 60px;
+        border-radius: 7px;
+        overflow: hidden;
+        flex: 0 0 44px;
+        background: linear-gradient(135deg, #272734, #1b1b24);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        color: rgba(255, 255, 255, 0.65);
+        font-size: 16px !important;
+        font-weight: 600 !important;
+      }
+      #hg-history-modal .hg-hist-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      #hg-history-modal .hg-hist-info {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      #hg-history-modal .hg-hist-name {
+        font-size: 13px !important;
+        line-height: 1.35 !important;
+        font-weight: 600 !important;
+        color: #f3f4f6;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #hg-history-modal .hg-hist-progress {
+        font-size: 11px !important;
+        line-height: 1.3 !important;
+        color: #cbd5e1;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      #hg-history-modal .hg-hist-bar {
+        width: 100%;
+        height: 3px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+      }
+      #hg-history-modal .hg-hist-bar-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: #ff3b5c;
+      }
+      #hg-history-modal .hg-hist-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px !important;
+        line-height: 1.2 !important;
+        color: #94a3b8;
+      }
+      #hg-history-modal .hg-hist-time {
+        font-size: 11px !important;
+        line-height: 1.2 !important;
+        font-weight: 400 !important;
+        color: #94a3b8;
+      }
+      #hg-history-modal .hg-hist-badge {
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 10px !important;
+        line-height: 1.3 !important;
+        background: rgba(255, 255, 255, 0.08);
+        color: #cbd5e1;
+      }
+      #hg-history-modal .hg-hist-badge.is-cloud {
+        background: rgba(56, 189, 248, 0.16);
+        color: #7dd3fc;
+      }
+      #hg-history-modal .hg-hist-badge.is-both {
+        background: rgba(74, 222, 128, 0.16);
+        color: #86efac;
+      }
+      #hg-history-modal .hg-hist-badge.is-now {
+        background: rgba(255, 59, 92, 0.22);
+        color: #ff9eb0;
+      }
+      #hg-history-modal .hg-hist-row-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex: 0 0 auto;
+      }
+      #hg-history-modal .hg-hist-del {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: #64748b;
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        opacity: 0.72;
+        transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+      }
+      #hg-history-modal .hg-hist-item:hover .hg-hist-del {
+        opacity: 1;
+      }
+      #hg-history-modal .hg-hist-del:hover {
+        background: rgba(239, 68, 68, 0.18);
+        color: #fca5a5;
+      }
+      #hg-history-modal .hg-hist-del svg {
+        width: 14px;
+        height: 14px;
+      }
+      #hg-history-modal .hg-hist-empty {
+        padding: 46px 20px;
+        text-align: center;
+        color: #94a3b8;
+        font-size: 12px !important;
+        line-height: 1.6 !important;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+      #hg-history-modal .hg-hist-empty-title {
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        color: #e2e8f0;
+      }
     `;
     const mountTarget = document.head || document.documentElement;
     if (!mountTarget) return;
@@ -2078,6 +2511,8 @@
     open: false,
     seriesId: null,
     seriesTitle: "",
+    seriesCover: "",
+    seriesTotal: 0,
     episodes: [],
     currentIndex: 0,
     drawerOpen: true,
@@ -2101,6 +2536,19 @@
     reactionSeq: 0,
     likeSeq: 0,
     favSeq: 0,
+  };
+
+  const historyDrawer = {
+    open: false,
+    tab: "all", // "all" | "cloud" | "local"
+    query: "",
+    loading: false,
+    signedIn: null,
+    cloudItems: [],
+    cloudWarning: "",
+    cloudError: "",
+    fetchSeq: 0,
+    confirmClearUntil: 0,
   };
 
   // ---- 独立小窗播放器联动 ----
@@ -2266,8 +2714,34 @@
     });
   }
 
-  function reportCloudProgress(_force = false) {
-    // Cloud progress sync temporarily disabled.
+  function reportCloudProgress(force = false) {
+    if (!fullPlayer.open || !fullPlayer.seriesId || !fullPlayer.episodes.length) return;
+    const ep = fullPlayer.episodes[fullPlayer.currentIndex];
+    const video = document.getElementById("hg-native-video");
+    if (!ep || !video) return;
+    const cur = Number(video.currentTime);
+    const dur = Number(video.duration);
+    if (!Number.isFinite(cur) || !Number.isFinite(dur) || dur <= 0) return;
+    if (cur < (force ? 0.5 : 1.0)) return;
+
+    const now = Date.now();
+    if (!force && now - fullPlayer.lastCloudSyncAt < 15000) return;
+    const key = `${fullPlayer.seriesId}:${ep.vid}:${Math.floor(cur)}`;
+    if (key === fullPlayer.lastCloudSyncKey && now - fullPlayer.lastCloudSyncAt < 60000) return;
+
+    fullPlayer.lastCloudSyncAt = now;
+    fullPlayer.lastCloudSyncKey = key;
+    const episodeCount = Math.max(Number(fullPlayer.seriesTotal) || 0, fullPlayer.episodes.length);
+    invoke("sync_cloud_progress", {
+      seriesId: String(fullPlayer.seriesId),
+      vid: String(ep.vid),
+      vidIndex: Number(ep.vid_index) || 1,
+      currentSec: cur,
+      durationSec: dur,
+      episodeCount,
+    }).catch((err) => {
+      console.warn("[HG] sync_cloud_progress failed:", err);
+    });
   }
 
   function readProgressMap() {
@@ -2279,25 +2753,77 @@
     }
   }
 
-  function saveSeriesProgress(seriesId, vid, vidIndex, time) {
+  function saveSeriesProgress(seriesId, vid, vidIndex, time, meta = null) {
     if (!seriesId || !vid) return;
+    const sid = String(seriesId);
     try {
       const map = readProgressMap();
-      map[seriesId] = {
+      const prev = map[sid] && typeof map[sid] === "object" ? map[sid] : {};
+      const nextTitle =
+        (meta && typeof meta.series_title === "string" && meta.series_title.trim()) ||
+        (fullPlayer.seriesId === sid && fullPlayer.seriesTitle) ||
+        prev.series_title ||
+        "";
+      const nextCover =
+        (meta && typeof meta.cover === "string" && meta.cover.trim()) ||
+        (fullPlayer.seriesId === sid && fullPlayer.seriesCover) ||
+        prev.cover ||
+        "";
+      const nextTotal =
+        Math.max(
+          Number(meta?.total) || 0,
+          fullPlayer.seriesId === sid ? Number(fullPlayer.seriesTotal) || fullPlayer.episodes.length || 0 : 0,
+          Number(prev.total) || 0
+        ) || 0;
+      const nextDuration =
+        (Number.isFinite(Number(meta?.duration)) && Number(meta.duration) > 0
+          ? Math.floor(Number(meta.duration))
+          : 0) ||
+        (Number(prev.vid) === Number(vid) && Number(prev.duration) > 0 ? Number(prev.duration) : 0);
+
+      map[sid] = {
         vid: String(vid),
         vid_index: Number(vidIndex) || 1,
         time: Math.max(0, Math.floor(Number(time) || 0)),
+        duration: nextDuration,
+        series_title: nextTitle,
+        cover: nextCover,
+        total: nextTotal,
         updatedAt: Date.now(),
       };
       const keys = Object.keys(map);
-      if (keys.length > 50) {
+      if (keys.length > 100) {
         keys
           .sort((a, b) => (map[a]?.updatedAt || 0) - (map[b]?.updatedAt || 0))
-          .slice(0, keys.length - 50)
+          .slice(0, keys.length - 100)
           .forEach((k) => delete map[k]);
       }
       localStorage.setItem(PROGRESS_KEY, JSON.stringify(map));
+      if (historyDrawer.open) renderHistoryList();
     } catch (_) {}
+  }
+
+  function removeLocalSeriesProgress(seriesId) {
+    const sid = String(seriesId || "").trim();
+    if (!sid) return false;
+    try {
+      const map = readProgressMap();
+      if (!Object.prototype.hasOwnProperty.call(map, sid)) return false;
+      delete map[sid];
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(map));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function clearLocalSeriesProgress() {
+    try {
+      localStorage.removeItem(PROGRESS_KEY);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function extractSeriesIdFromUrlString(raw) {
@@ -2673,6 +3199,12 @@
           <span class="hg-fp-ep-tag" id="hg-fp-ep-tag">-</span>
           <span class="hg-fp-codec-tag" id="hg-fp-codec-tag">原生硬解</span>
         </div>
+        <div class="hg-fp-actions">
+          <button class="hg-fp-btn hg-fp-history-btn" id="hg-fp-history" type="button" title="播放记录 (H)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            <span>记录</span>
+          </button>
+        </div>
       </div>
       <div class="hg-fp-body">
         <div class="hg-fp-stage">
@@ -2924,7 +3456,9 @@
         fullPlayer.lastProgressSavedAt = now;
         const ep = fullPlayer.episodes[fullPlayer.currentIndex];
         if (ep && Number.isFinite(video.currentTime) && video.currentTime > 1) {
-          saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, video.currentTime);
+          saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, video.currentTime, {
+            duration: video.duration,
+          });
         }
       }
       reportCloudProgress(false);
@@ -3175,6 +3709,9 @@
     });
     overlay.querySelector("#hg-fp-drawer-btn").addEventListener("click", () => {
       toggleFullPlayerDrawer();
+    });
+    overlay.querySelector("#hg-fp-history").addEventListener("click", () => {
+      toggleHistoryModal();
     });
     overlay.querySelector("#hg-fp-close").addEventListener("click", () => {
       closeFullPlayer();
@@ -3641,7 +4178,7 @@
     }
   }
 
-  async function openFullPlayer(explicitSeriesId) {
+  async function openFullPlayer(explicitSeriesId, resumeOverride = null) {
     const seriesId = explicitSeriesId || detectCurrentSeriesId();
     if (!seriesId) {
       showToast("请先点进一部短剧的详情页或播放页");
@@ -3659,11 +4196,15 @@
     });
 
     fullPlayer.open = true;
-    fullPlayer.seriesId = seriesId;
+    fullPlayer.seriesId = String(seriesId);
+    fullPlayer.seriesCover = "";
+    fullPlayer.seriesTotal = 0;
+    fullPlayer.lastCloudSyncKey = "";
     document.documentElement.classList.add("hg-fullplay-open");
     overlay.classList.add("open");
     toggleFullPlayerDrawer(!desktopState.mini_mode);
     syncFullPlayerHeaderButtons();
+    syncHistoryFab();
     loadSeriesReactionStatus(seriesId);
 
     const titleEl = document.getElementById("hg-fp-title");
@@ -3671,20 +4212,60 @@
     setFullPlayerStatus(true, "正在拉取 App 全集目录...", false);
 
     const seq = ++fullPlayer.requestSeq;
+    const webEpNum = resumeOverride ? null : getCurrentEpisodeNumber();
+    const shouldCheckCloud = !resumeOverride && !(webEpNum && webEpNum > 1);
+    const cloudProgressPromise = shouldCheckCloud
+      ? Promise.race([
+          invoke("get_cloud_progress", { seriesId: String(seriesId) }).catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 1500)),
+        ])
+      : Promise.resolve(null);
+
     try {
-      const data = await invoke("fetch_full_episodes", { seriesId });
+      const [data, cloudProg] = await Promise.all([
+        invoke("fetch_full_episodes", { seriesId: String(seriesId) }),
+        cloudProgressPromise,
+      ]);
       if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
 
       const episodes = Array.isArray(data?.episodes) ? data.episodes : [];
       if (!episodes.length) throw new Error("未获取到该剧集的分集列表");
 
       fullPlayer.seriesTitle = data.series_title || "红果短剧";
+      fullPlayer.seriesCover = typeof data.cover === "string" ? data.cover : "";
+      fullPlayer.seriesTotal = Number(data.total) || episodes.length;
       fullPlayer.episodes = episodes;
       if (titleEl) titleEl.textContent = fullPlayer.seriesTitle;
 
-      // Determine starting episode: web current episode > local saved progress > episode 1
-      const webEpNum = getCurrentEpisodeNumber();
-      const bestSaved = readProgressMap()[seriesId];
+      // Determine starting episode: explicit history click > web current episode > newer(cloud, local) > episode 1
+      const localSaved = readProgressMap()[String(seriesId)];
+      let bestSaved = null;
+      if (resumeOverride) {
+        bestSaved = {
+          vid: resumeOverride.vid ? String(resumeOverride.vid) : "",
+          vid_index: Number(resumeOverride.vidIndex ?? resumeOverride.vid_index) || 1,
+          time: Math.max(0, Number(resumeOverride.time ?? resumeOverride.current_time) || 0),
+        };
+      } else if (cloudProg && localSaved) {
+        const cloudTs = Number(cloudProg.updated_at) || 0;
+        const localTs = Number(localSaved.updatedAt) || 0;
+        bestSaved =
+          cloudTs >= localTs
+            ? {
+                vid: String(cloudProg.vid || ""),
+                vid_index: Number(cloudProg.vid_index) || 1,
+                time: Number(cloudProg.current_time) || 0,
+              }
+            : localSaved;
+      } else if (cloudProg) {
+        bestSaved = {
+          vid: String(cloudProg.vid || ""),
+          vid_index: Number(cloudProg.vid_index) || 1,
+          time: Number(cloudProg.current_time) || 0,
+        };
+      } else if (localSaved) {
+        bestSaved = localSaved;
+      }
 
       let startIdx = 0;
       let resumeTime = 0;
@@ -3694,8 +4275,8 @@
       } else if (bestSaved) {
         const found = episodes.findIndex(
           (e) =>
-            String(e.vid) === String(bestSaved.vid) ||
-            Number(e.vid_index) === Number(bestSaved.vid_index)
+            (bestSaved.vid && String(e.vid) === String(bestSaved.vid)) ||
+            (bestSaved.vid_index && Number(e.vid_index) === Number(bestSaved.vid_index))
         );
         if (found >= 0) {
           startIdx = found;
@@ -3734,7 +4315,9 @@
       try {
         const ep = fullPlayer.episodes[fullPlayer.currentIndex];
         if (fullPlayer.seriesId && ep && Number.isFinite(video.currentTime) && video.currentTime > 1) {
-          saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, video.currentTime);
+          saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, video.currentTime, {
+            duration: video.duration,
+          });
         }
         video.pause();
         video.removeAttribute("src");
@@ -3742,6 +4325,473 @@
       } catch (_) {}
     }
     syncFullPlayerHeaderButtons();
+    syncHistoryFab();
+  }
+
+  // ---- 播放记录抽屉（本机 + 红果账号云端同步）----
+  function formatClockSec(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return "";
+    const s = Math.floor(sec);
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function formatRelativeTs(ts) {
+    const t = Number(ts) || 0;
+    if (!t) return "";
+    const diff = Date.now() - t;
+    if (diff < 60 * 1000) return "刚刚";
+    if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)} 分钟前`;
+    if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)} 小时前`;
+    const d = new Date(t);
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (
+      d.getFullYear() === yesterday.getFullYear() &&
+      d.getMonth() === yesterday.getMonth() &&
+      d.getDate() === yesterday.getDate()
+    ) {
+      return `昨天 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    }
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() === now.getFullYear() ? `${mm}-${dd}` : `${d.getFullYear()}-${mm}-${dd}`;
+  }
+
+  function getLocalHistoryItems() {
+    const map = readProgressMap();
+    return Object.entries(map)
+      .map(([sid, rec]) => {
+        if (!rec || typeof rec !== "object") return null;
+        return {
+          series_id: String(sid),
+          series_title: typeof rec.series_title === "string" && rec.series_title.trim() ? rec.series_title.trim() : "",
+          cover: typeof rec.cover === "string" ? rec.cover : "",
+          vid: String(rec.vid || ""),
+          vid_index: Number(rec.vid_index) || 1,
+          current_time: Math.max(0, Number(rec.time) || 0),
+          duration: Math.max(0, Number(rec.duration) || 0),
+          total: Math.max(0, Number(rec.total) || 0),
+          updated_at: Number(rec.updatedAt) || 0,
+          inLocal: true,
+          inCloud: false,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.updated_at - a.updated_at);
+  }
+
+  function buildVisibleHistoryItems() {
+    const localItems = getLocalHistoryItems();
+    const cloudItems = (historyDrawer.cloudItems || []).map((row) => ({
+      series_id: String(row.series_id),
+      series_title: typeof row.series_title === "string" ? row.series_title.trim() : "",
+      cover: typeof row.cover === "string" ? row.cover : "",
+      vid: String(row.vid || ""),
+      vid_index: Number(row.vid_index) || 1,
+      current_time: Math.max(0, Number(row.current_time) || 0),
+      duration: Math.max(0, Number(row.duration) || 0),
+      total: Math.max(0, Number(row.total) || 0),
+      updated_at: Number(row.updated_at) || 0,
+      inLocal: false,
+      inCloud: true,
+    }));
+
+    let combined;
+    if (historyDrawer.tab === "local") {
+      combined = localItems;
+    } else if (historyDrawer.tab === "cloud") {
+      combined = cloudItems;
+    } else {
+      const byId = new Map();
+      for (const item of cloudItems) {
+        byId.set(item.series_id, { ...item });
+      }
+      for (const item of localItems) {
+        const existing = byId.get(item.series_id);
+        if (!existing) {
+          byId.set(item.series_id, { ...item });
+        } else {
+          const preferLocal = item.updated_at >= existing.updated_at;
+          byId.set(item.series_id, {
+            series_id: item.series_id,
+            series_title: existing.series_title || item.series_title,
+            cover: existing.cover || item.cover,
+            vid: preferLocal ? (item.vid || existing.vid) : (existing.vid || item.vid),
+            vid_index: preferLocal ? (item.vid_index || existing.vid_index) : (existing.vid_index || item.vid_index),
+            current_time: preferLocal ? item.current_time : existing.current_time,
+            duration: preferLocal ? (item.duration || existing.duration) : (existing.duration || item.duration),
+            total: Math.max(existing.total || 0, item.total || 0),
+            updated_at: Math.max(existing.updated_at || 0, item.updated_at || 0),
+            inLocal: true,
+            inCloud: true,
+          });
+        }
+      }
+      combined = Array.from(byId.values()).sort((a, b) => b.updated_at - a.updated_at);
+    }
+
+    const q = historyDrawer.query.trim().toLowerCase();
+    if (!q) return combined;
+    return combined.filter(
+      (item) =>
+        (item.series_title || "").toLowerCase().includes(q) ||
+        item.series_id.includes(q)
+    );
+  }
+
+  function ensureHistoryModal() {
+    let modal = document.getElementById("hg-history-modal");
+    if (modal || !document.body) return modal;
+
+    modal = document.createElement("div");
+    modal.id = "hg-history-modal";
+    modal.innerHTML = `
+      <div class="hg-hist-drawer" role="dialog" aria-label="播放记录">
+        <div class="hg-hist-head">
+          <div class="hg-hist-title-group">
+            <div class="hg-hist-title-row">
+              <span class="hg-hist-title">播放记录</span>
+              <span class="hg-hist-count" id="hg-hist-count">0</span>
+            </div>
+            <div class="hg-hist-sub" id="hg-hist-sub">正在检查账号同步状态...</div>
+          </div>
+          <div class="hg-hist-head-actions">
+            <button class="hg-hist-icon-btn" id="hg-hist-refresh" type="button" title="刷新云端记录">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+            <button class="hg-hist-icon-btn" id="hg-hist-clear-local" type="button" title="清空本机缓存的播放记录">清空本机</button>
+            <button class="hg-hist-icon-btn hg-hist-close" id="hg-hist-close" type="button" aria-label="关闭">✕</button>
+          </div>
+        </div>
+        <div class="hg-hist-controls">
+          <div class="hg-hist-tabs" id="hg-hist-tabs">
+            <button class="hg-hist-tab active" data-tab="all" type="button">全部</button>
+            <button class="hg-hist-tab" data-tab="cloud" type="button">云端同步</button>
+            <button class="hg-hist-tab" data-tab="local" type="button">本机记录</button>
+          </div>
+          <input class="hg-hist-search" id="hg-hist-search" type="search" placeholder="搜索剧名..." autocomplete="off" />
+        </div>
+        <div class="hg-hist-list" id="hg-hist-list"></div>
+      </div>
+    `;
+
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal || e.target.closest("#hg-hist-close")) {
+        toggleHistoryModal(false);
+      }
+    });
+    modal.querySelector("#hg-hist-refresh").addEventListener("click", () => {
+      refreshCloudWatchHistory(true);
+    });
+    modal.querySelector("#hg-hist-clear-local").addEventListener("click", () => {
+      const btn = modal.querySelector("#hg-hist-clear-local");
+      const now = Date.now();
+      if (now > historyDrawer.confirmClearUntil) {
+        historyDrawer.confirmClearUntil = now + 3500;
+        if (btn) {
+          btn.textContent = "确认清空?";
+          btn.classList.add("is-danger");
+        }
+        setTimeout(() => {
+          if (Date.now() > historyDrawer.confirmClearUntil && btn) {
+            btn.textContent = "清空本机";
+            btn.classList.remove("is-danger");
+          }
+        }, 3600);
+        return;
+      }
+      historyDrawer.confirmClearUntil = 0;
+      if (btn) {
+        btn.textContent = "清空本机";
+        btn.classList.remove("is-danger");
+      }
+      clearLocalSeriesProgress();
+      renderHistoryList();
+      showToast("已清空本机播放记录");
+    });
+    modal.querySelectorAll("#hg-hist-tabs .hg-hist-tab").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const nextTab = tabBtn.getAttribute("data-tab") || "all";
+        if (historyDrawer.tab === nextTab) return;
+        historyDrawer.tab = nextTab;
+        modal.querySelectorAll("#hg-hist-tabs .hg-hist-tab").forEach((b) => {
+          b.classList.toggle("active", b === tabBtn);
+        });
+        renderHistoryList();
+      });
+    });
+    modal.querySelector("#hg-hist-search").addEventListener("input", (e) => {
+      historyDrawer.query = e.target.value || "";
+      renderHistoryList();
+    });
+
+    document.body.appendChild(modal);
+    return modal;
+  }
+
+  async function refreshCloudWatchHistory(showFeedback = false) {
+    const seq = ++historyDrawer.fetchSeq;
+    historyDrawer.loading = true;
+    historyDrawer.cloudError = "";
+    renderHistoryHeaderStatus();
+    try {
+      const snap = await invoke("get_cloud_watch_history");
+      if (seq !== historyDrawer.fetchSeq) return;
+      historyDrawer.signedIn = !!snap?.signed_in;
+      historyDrawer.cloudItems = Array.isArray(snap?.items) ? snap.items : [];
+      historyDrawer.cloudWarning = typeof snap?.warning === "string" ? snap.warning : "";
+      if (showFeedback) {
+        showToast(historyDrawer.signedIn ? `已刷新 ${historyDrawer.cloudItems.length} 条云端记录` : "未登录红果账号，仅展示本机记录");
+      }
+    } catch (err) {
+      if (seq !== historyDrawer.fetchSeq) return;
+      const msg = typeof err === "string" ? err : err?.message || "云端记录加载失败";
+      historyDrawer.cloudError = msg;
+      if (showFeedback) showToast(`刷新云端记录失败：${msg}`);
+    } finally {
+      if (seq === historyDrawer.fetchSeq) {
+        historyDrawer.loading = false;
+        renderHistoryList();
+      }
+    }
+  }
+
+  function renderHistoryHeaderStatus() {
+    const sub = document.getElementById("hg-hist-sub");
+    const refreshBtn = document.getElementById("hg-hist-refresh");
+    if (refreshBtn) {
+      refreshBtn.classList.toggle("is-spinning", !!historyDrawer.loading);
+    }
+    if (!sub) return;
+    sub.className = "hg-hist-sub";
+    if (historyDrawer.loading) {
+      sub.textContent = "正在同步红果云端观看记录...";
+    } else if (historyDrawer.cloudError) {
+      sub.classList.add("is-warn");
+      sub.textContent = `云端同步暂不可用：${historyDrawer.cloudError}`;
+    } else if (historyDrawer.signedIn === false) {
+      sub.textContent = "仅本机记录 · 登录红果账号可与手机 App 自动同步";
+    } else if (historyDrawer.signedIn === true) {
+      if (historyDrawer.cloudWarning) {
+        sub.classList.add("is-warn");
+        sub.textContent = historyDrawer.cloudWarning;
+      } else {
+        sub.classList.add("is-cloud");
+        sub.textContent = `已同步红果账号云端记录（${historyDrawer.cloudItems.length} 部）`;
+      }
+    } else {
+      sub.textContent = "本机与云端观看进度自动合并";
+    }
+  }
+
+  async function deleteHistoryEntry(item) {
+    const sid = item.series_id;
+    const shouldDeleteCloud = historyDrawer.tab !== "local" && item.inCloud;
+    const prevCloudItems = historyDrawer.cloudItems.slice();
+
+    if (item.inLocal || historyDrawer.tab !== "cloud") {
+      removeLocalSeriesProgress(sid);
+    }
+
+    if (!shouldDeleteCloud) {
+      renderHistoryList();
+      showToast("已移除本机播放记录");
+      return;
+    }
+
+    // Optimistic removal from cloud list
+    historyDrawer.cloudItems = historyDrawer.cloudItems.filter((r) => String(r.series_id) !== sid);
+    renderHistoryList();
+
+    try {
+      const res = await invoke("delete_cloud_watch_history", { seriesIds: [sid] });
+      if (!res?.ok) {
+        historyDrawer.cloudItems = Array.isArray(res?.items) && res.items.length ? res.items : prevCloudItems;
+        renderHistoryList();
+        showToast(res?.error || "删除云端播放记录失败");
+        return;
+      }
+      if (Array.isArray(res.items)) {
+        historyDrawer.cloudItems = res.items;
+        renderHistoryList();
+      }
+    } catch (err) {
+      historyDrawer.cloudItems = prevCloudItems;
+      renderHistoryList();
+      const msg = typeof err === "string" ? err : err?.message || "删除云端播放记录失败";
+      showToast(msg);
+    }
+  }
+
+  function renderHistoryList() {
+    renderHistoryHeaderStatus();
+    const listEl = document.getElementById("hg-hist-list");
+    const countEl = document.getElementById("hg-hist-count");
+    if (!listEl) return;
+
+    const items = buildVisibleHistoryItems();
+    if (countEl) countEl.textContent = String(items.length);
+
+    listEl.innerHTML = "";
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "hg-hist-empty";
+      const title = document.createElement("div");
+      title.className = "hg-hist-empty-title";
+      const desc = document.createElement("div");
+
+      if (historyDrawer.query.trim()) {
+        title.textContent = "未找到匹配的播放记录";
+        desc.textContent = "试试更换剧名关键词或切换筛选标签";
+      } else if (historyDrawer.tab === "cloud" && historyDrawer.signedIn === false) {
+        title.textContent = "尚未登录红果账号";
+        desc.textContent = "在官网右上角登录后，即可在此查看并同步手机 App 观看记录";
+      } else if (historyDrawer.tab === "cloud" && historyDrawer.loading) {
+        title.textContent = "正在读取云端记录...";
+        desc.textContent = "请稍候";
+      } else {
+        title.textContent = "暂无播放记录";
+        desc.textContent = "点开任意短剧播放后，会自动记录集数与观看进度";
+      }
+      empty.appendChild(title);
+      empty.appendChild(desc);
+      listEl.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of items) {
+      const row = document.createElement("div");
+      const isCurrent = fullPlayer.open && String(fullPlayer.seriesId) === item.series_id;
+      row.className = "hg-hist-item" + (isCurrent ? " is-playing" : "");
+
+      const displayTitle = item.series_title || `短剧 ${item.series_id}`;
+      const coverBox = document.createElement("div");
+      coverBox.className = "hg-hist-cover";
+      const fallbackChar = displayTitle.slice(0, 1) || "剧";
+      if (item.cover && /^https?:\/\//i.test(item.cover)) {
+        const img = document.createElement("img");
+        img.src = item.cover;
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        img.onerror = () => {
+          coverBox.textContent = fallbackChar;
+        };
+        coverBox.appendChild(img);
+      } else {
+        coverBox.textContent = fallbackChar;
+      }
+
+      const info = document.createElement("div");
+      info.className = "hg-hist-info";
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "hg-hist-name";
+      nameEl.textContent = displayTitle;
+      nameEl.title = displayTitle;
+      info.appendChild(nameEl);
+
+      const progEl = document.createElement("div");
+      progEl.className = "hg-hist-progress";
+      const epText = item.total > 0 ? `第 ${item.vid_index} / ${item.total} 集` : `看到第 ${item.vid_index} 集`;
+      const timeText = formatClockSec(item.current_time);
+      progEl.textContent = timeText ? `${epText} · ${timeText}` : epText;
+      info.appendChild(progEl);
+
+      if (item.duration > 0 && item.current_time > 0) {
+        const bar = document.createElement("div");
+        bar.className = "hg-hist-bar";
+        const fill = document.createElement("div");
+        fill.className = "hg-hist-bar-fill";
+        const pct = Math.max(4, Math.min(100, Math.round((item.current_time / item.duration) * 100)));
+        fill.style.width = `${pct}%`;
+        bar.appendChild(fill);
+        info.appendChild(bar);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "hg-hist-meta";
+      if (isCurrent) {
+        const nowBadge = document.createElement("span");
+        nowBadge.className = "hg-hist-badge is-now";
+        nowBadge.textContent = "播放中";
+        meta.appendChild(nowBadge);
+      }
+      const badge = document.createElement("span");
+      if (item.inCloud && item.inLocal) {
+        badge.className = "hg-hist-badge is-both";
+        badge.textContent = "已同步";
+      } else if (item.inCloud) {
+        badge.className = "hg-hist-badge is-cloud";
+        badge.textContent = "云端";
+      } else {
+        badge.className = "hg-hist-badge";
+        badge.textContent = "本机";
+      }
+      meta.appendChild(badge);
+      const timeAgo = formatRelativeTs(item.updated_at);
+      if (timeAgo) {
+        const tsEl = document.createElement("span");
+        tsEl.className = "hg-hist-time";
+        tsEl.textContent = timeAgo;
+        meta.appendChild(tsEl);
+      }
+      info.appendChild(meta);
+
+      const actions = document.createElement("div");
+      actions.className = "hg-hist-row-actions";
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "hg-hist-del";
+      delBtn.title = historyDrawer.tab !== "local" && item.inCloud ? "删除此条记录（同步移除云端历史）" : "删除此条本机记录";
+      delBtn.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        deleteHistoryEntry(item);
+      });
+      actions.appendChild(delBtn);
+
+      row.appendChild(coverBox);
+      row.appendChild(info);
+      row.appendChild(actions);
+
+      row.addEventListener("click", () => {
+        toggleHistoryModal(false);
+        openFullPlayer(item.series_id, {
+          vid: item.vid,
+          vidIndex: item.vid_index,
+          time: item.current_time,
+        });
+      });
+
+      frag.appendChild(row);
+    }
+    listEl.appendChild(frag);
+  }
+
+  function toggleHistoryModal(forceState) {
+    const modal = ensureHistoryModal();
+    if (!modal) return;
+    const nextOpen = typeof forceState === "boolean" ? forceState : !historyDrawer.open;
+    historyDrawer.open = nextOpen;
+    modal.classList.toggle("open", nextOpen);
+    if (nextOpen) {
+      if (fullPlayer.open) {
+        const video = document.getElementById("hg-native-video");
+        const ep = fullPlayer.episodes[fullPlayer.currentIndex];
+        if (video && ep && fullPlayer.seriesId && Number.isFinite(video.currentTime) && video.currentTime > 1) {
+          saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, video.currentTime, {
+            duration: video.duration,
+          });
+        }
+      }
+      renderHistoryList();
+      refreshCloudWatchHistory(false);
+    }
   }
 
   function toggleHelpModal(forceState) {
@@ -3769,6 +4819,7 @@
             <div class="hg-row"><span>静音切换 / 清屏 / 全屏 / 选集</span><span><kbd>M</kbd> <kbd>C</kbd> <kbd>F</kbd> <kbd>E</kbd></span></div>
             <div class="hg-row"><span>开启 / 关闭弹幕（全集播放器内）</span><kbd>D</kbd></div>
             <div class="hg-row"><span>点赞 / 收藏（全集播放器内）</span><span><kbd>L</kbd> / <kbd>B</kbd></span></div>
+            <div class="hg-row"><span>打开 / 关闭播放记录（本机 + 云端）</span><kbd>H</kbd></div>
             <div class="hg-row"><span>打开 / 关闭此帮助面板</span><kbd>?</kbd></div>
           </div>
         </div>
@@ -3814,6 +4865,11 @@
             e.preventDefault();
             return;
           }
+          if (historyDrawer.open) {
+            toggleHistoryModal(false);
+            e.preventDefault();
+            return;
+          }
           if (fullPlayer.open) {
             e.preventDefault();
             if (danmakuState.popoverOpen) {
@@ -3838,6 +4894,12 @@
           return;
         }
 
+        if (e.code === "KeyH") {
+          e.preventDefault();
+          toggleHistoryModal();
+          return;
+        }
+
         if (e.code === "KeyU") {
           e.preventDefault();
           if (fullPlayer.open) closeFullPlayer();
@@ -3845,7 +4907,7 @@
           return;
         }
 
-        if (fullPlayer.open) {
+        if (fullPlayer.open && !historyDrawer.open) {
           const video = document.getElementById("hg-native-video");
           switch (e.code) {
             case "Space":
@@ -3995,6 +5057,7 @@
     toggleMute,
     showToast,
     toggleHelp: toggleHelpModal,
+    toggleHistory: toggleHistoryModal,
     openFullPlayer,
     closeFullPlayer,
     requestOpenMini,
@@ -4011,6 +5074,7 @@
       }
       applyRootClasses();
       syncFullPlayerHeaderButtons();
+      syncHistoryFab();
       if (desktopState.mini_mode) {
         dmStopLoop();
       } else if (fullPlayer.open && danmakuState.settings.enabled) {
@@ -4047,12 +5111,19 @@
           <span>按</span><kbd>U</kbd><span>进入播放器</span>
         </button>
         <span class="hg-hint-sep"></span>
+        <button class="hg-hint-action" id="hg-hint-open-history" type="button" title="按 H 键查看播放记录">
+          <kbd>H</kbd><span>播放记录</span>
+        </button>
+        <span class="hg-hint-sep"></span>
         <button class="hg-hint-action" id="hg-hint-open-help" type="button" title="按 ? 查看全部快捷键">
           <kbd>?</kbd><span>快捷键</span>
         </button>
       `;
       el.querySelector("#hg-hint-open-player").addEventListener("click", () => {
         openFullPlayer();
+      });
+      el.querySelector("#hg-hint-open-history").addEventListener("click", () => {
+        toggleHistoryModal();
       });
       el.querySelector("#hg-hint-open-help").addEventListener("click", () => {
         toggleHelpModal();
@@ -4062,10 +5133,40 @@
     return el;
   }
 
+  function ensureHistoryFab() {
+    if (!document.body) return null;
+    let el = document.getElementById("hg-history-fab");
+    if (!el) {
+      el = document.createElement("button");
+      el.id = "hg-history-fab";
+      el.type = "button";
+      el.title = "打开播放记录 (H)";
+      el.innerHTML = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+        <span>播放记录</span>
+        <kbd>H</kbd>
+      `;
+      el.addEventListener("click", () => {
+        toggleHistoryModal();
+      });
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
+  function syncHistoryFab() {
+    const fab = ensureHistoryFab();
+    if (!fab) return;
+    const show = !fullPlayer.open && !desktopState.mini_mode && !isRecommendFeedPage();
+    fab.classList.toggle("show", show);
+  }
+
   function syncRecommendHint() {
     const el = ensureRecommendHint();
-    if (!el) return;
-    el.classList.toggle("show", isRecommendFeedPage());
+    if (el) {
+      el.classList.toggle("show", isRecommendFeedPage());
+    }
+    syncHistoryFab();
   }
 
   function silenceUnderlyingWebVideos() {

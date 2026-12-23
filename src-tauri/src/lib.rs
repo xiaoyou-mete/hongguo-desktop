@@ -2,7 +2,10 @@ mod hg;
 mod state;
 
 use hg::{
-    account::{AccountReactionStatus, CloudProgress, ReactionActionResult},
+    account::{
+        AccountReactionStatus, CloudProgress, CloudWatchHistorySnapshot, DeleteHistoryResult,
+        ReactionActionResult,
+    },
     api::SeriesEpisodes,
     danmaku::DanmakuResponse,
     BridgeStatus, HgEngine, ResolvedStream,
@@ -798,6 +801,41 @@ async fn get_cloud_progress(
 }
 
 #[tauri::command]
+async fn get_cloud_watch_history(
+    window: WebviewWindow,
+    engine: tauri::State<'_, Arc<HgEngine>>,
+) -> Result<CloudWatchHistorySnapshot, String> {
+    let Some(cookie) = extract_webview_session_cookie(&window) else {
+        return Ok(CloudWatchHistorySnapshot {
+            signed_in: false,
+            items: Vec::new(),
+            warning: None,
+        });
+    };
+    engine.get_cloud_watch_history(&cookie).await
+}
+
+#[tauri::command]
+async fn delete_cloud_watch_history(
+    window: WebviewWindow,
+    engine: tauri::State<'_, Arc<HgEngine>>,
+    series_ids: Vec<String>,
+) -> Result<DeleteHistoryResult, String> {
+    let Some(cookie) = extract_webview_session_cookie(&window) else {
+        return Ok(DeleteHistoryResult {
+            ok: false,
+            signed_in: false,
+            confirmed: false,
+            deleted_ids: Vec::new(),
+            remaining_ids: series_ids,
+            items: Vec::new(),
+            error: Some("请先登录红果账号后再删除云端播放记录".to_string()),
+        });
+    };
+    Ok(engine.delete_cloud_watch_history(&cookie, &series_ids).await)
+}
+
+#[tauri::command]
 async fn sync_cloud_progress(
     window: WebviewWindow,
     engine: tauri::State<'_, Arc<HgEngine>>,
@@ -1102,6 +1140,7 @@ fn setup_macos_menu(app: &AppHandle) -> tauri::Result<()> {
     let forward = MenuItem::with_id(app, "menu_forward", "前进", true, Some("CmdOrCtrl+]"))?;
     let reload = MenuItem::with_id(app, "menu_reload", "刷新页面", true, Some("CmdOrCtrl+R"))?;
     let home = MenuItem::with_id(app, "menu_home", "返回首页", true, Some("CmdOrCtrl+Shift+O"))?;
+    let history = MenuItem::with_id(app, "menu_history", "播放记录", true, Some("CmdOrCtrl+Y"))?;
     let help = MenuItem::with_id(app, "menu_help", "快捷键说明", true, Some("CmdOrCtrl+/"))?;
 
     let nav_sub = Submenu::with_items(
@@ -1114,6 +1153,7 @@ fn setup_macos_menu(app: &AppHandle) -> tauri::Result<()> {
             &reload,
             &home,
             &PredefinedMenuItem::separator(app)?,
+            &history,
             &help,
         ],
     )?;
@@ -1168,6 +1208,11 @@ fn setup_macos_menu(app: &AppHandle) -> tauri::Result<()> {
         }
         "menu_home" => {
             let _ = apply_go_home(app);
+        }
+        "menu_history" => {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.eval("window.__HONGGUO_DESKTOP__?.toggleHistory();");
+            }
         }
         "menu_help" => {
             if let Some(win) = app.get_webview_window("main") {
@@ -1322,6 +1367,8 @@ pub fn run() {
             fetch_full_episodes,
             prefetch_series,
             get_cloud_progress,
+            get_cloud_watch_history,
+            delete_cloud_watch_history,
             sync_cloud_progress,
             get_series_reaction_status,
             set_series_like,

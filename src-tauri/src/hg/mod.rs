@@ -12,8 +12,10 @@ pub mod stream_server;
 pub mod v5;
 
 use account::{
-    fetch_cloud_progress_list, get_series_reaction_status, set_account_favorite, set_series_like,
-    upload_cloud_progress, AccountReactionStatus, CloudProgress, ReactionActionResult,
+    delete_cloud_watch_history, fetch_cloud_progress_list, fetch_cloud_watch_history,
+    get_series_reaction_status, set_account_favorite, set_series_like, upload_cloud_progress,
+    AccountReactionStatus, CloudProgress, CloudWatchHistorySnapshot, DeleteHistoryResult,
+    ReactionActionResult,
 };
 use api::{
     fetch_episode_list, fetch_play_url, is_valid_numeric_id, normalize_quality_id, PlayInfo,
@@ -496,6 +498,21 @@ impl HgEngine {
         }
         let list = fetch_cloud_progress_list(&self.client, &self.devices, cookie).await?;
         Ok(list.into_iter().find(|item| item.series_id == sid))
+    }
+
+    pub async fn get_cloud_watch_history(
+        &self,
+        cookie: &str,
+    ) -> Result<CloudWatchHistorySnapshot, String> {
+        fetch_cloud_watch_history(&self.client, &self.devices, cookie).await
+    }
+
+    pub async fn delete_cloud_watch_history(
+        &self,
+        cookie: &str,
+        series_ids: &[String],
+    ) -> DeleteHistoryResult {
+        delete_cloud_watch_history(&self.client, &self.devices, cookie, series_ids).await
     }
 
     pub async fn get_reaction_status(
