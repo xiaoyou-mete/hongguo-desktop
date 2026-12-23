@@ -4,6 +4,8 @@
   "private": true,
   "description": "红果短剧跨平台桌面客户端（基于 Tauri 2.0，支持 macOS 与 Windows）",
   "scripts": {
+    "build:inject": "node scripts/build-inject.mjs",
+    "watch:inject": "node scripts/build-inject.mjs --watch",
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
@@ -13,6 +15,7 @@
     "node": ">=22 <23"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.5.0"
+    "@tauri-apps/cli": "^2.5.0",
+    "esbuild": "^0.28.2"
   }
 }

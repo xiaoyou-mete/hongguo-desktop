@@ -1,4 +1,60 @@
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn emit_rerun_recursive(dir: &Path) {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                emit_rerun_recursive(&path);
+            } else {
+                println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
+    }
+}
+
+fn ensure_inject_bundle() {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let inject_dir = manifest_dir.join("inject");
+    let build_script = manifest_dir.join("../scripts/build-inject.mjs");
+    let bundle_path = manifest_dir.join("src/generated/inject.bundle.js");
+
+    emit_rerun_recursive(&inject_dir);
+    println!("cargo:rerun-if-changed={}", build_script.display());
+
+    let status = Command::new("node").arg(&build_script).status();
+    match status {
+        Ok(s) if s.success() => {}
+        Ok(s) => {
+            if !bundle_path.exists() {
+                panic!(
+                    "scripts/build-inject.mjs failed with status {s}. Run `npm install && npm run build:inject` first."
+                );
+            }
+            println!(
+                "cargo:warning=scripts/build-inject.mjs exited with {s}; using existing generated bundle"
+            );
+        }
+        Err(err) => {
+            if !bundle_path.exists() {
+                panic!(
+                    "failed to invoke `node scripts/build-inject.mjs` ({err}) and {} is missing. Run `npm run build:inject` first.",
+                    bundle_path.display()
+                );
+            }
+            println!(
+                "cargo:warning=failed to invoke node ({err}); using existing generated bundle"
+            );
+        }
+    }
+}
+
 fn main() {
+    ensure_inject_bundle();
+
     tauri_build::try_build(
         tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[

@@ -1,0 +1,40 @@
+/* macOS 沉浸式标题栏：给红绿灯留出空间 */
+html.hg-macos header[class*="pc-container-"] {
+  padding-left: 78px !important;
+}
+
+/* 净化模式：隐藏下载 App 引导浮层、顶栏下载入口与悬浮二维码 */
+html.hg-purify header [class*="pc-download-"],
+html.hg-purify header a[href="/download"],
+html.hg-purify [class*="pc-guide-box-"],
+html.hg-purify #desktop-download-popover,
+html.hg-purify [aria-label="扫码下载红果短剧App"],
+html.hg-purify [aria-label="下载红果短剧App"],
+html.hg-purify button[class*="pc-hero-download-"],
+html.hg-purify button[class*="pc-hero-btn-download-"] {
+  display: none !important;
+}
+
+/* 9:16 迷你小窗模式优化 */
+html.hg-mini-mode nav[data-desktop-quick-actions="true"] {
+  display: none !important;
+}
+html.hg-mini-mode footer[class*="pc-container-"] {
+  display: none !important;
+}
+
+/* 精致深色滚动条 */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.38);
+}

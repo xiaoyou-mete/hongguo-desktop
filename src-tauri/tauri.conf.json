@@ -4,6 +4,8 @@
   "version": "0.1.1",
   "identifier": "com.hongguo.desktop",
   "build": {
+    "beforeDevCommand": "npm run build:inject",
+    "beforeBuildCommand": "npm run build:inject",
     "frontendDist": "../src"
   },
   "app": {

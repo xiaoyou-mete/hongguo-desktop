@@ -1,0 +1,226 @@
+/* 推荐页左上角常驻轻提示（位于左侧黑色留白区，不遮挡画面） */
+#hg-recommend-hint {
+  position: fixed;
+  top: 68px;
+  left: 16px;
+  z-index: 2147483635;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(18, 18, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.78;
+  user-select: none;
+  transition: opacity 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+#hg-recommend-hint.show {
+  display: inline-flex;
+}
+#hg-recommend-hint:hover {
+  opacity: 1;
+  background: rgba(24, 24, 30, 0.92);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+html.hg-fullplay-open #hg-recommend-hint,
+html.hg-mini-mode #hg-recommend-hint {
+  display: none !important;
+}
+#hg-recommend-hint .hg-hint-action {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+#hg-recommend-hint .hg-hint-action:hover {
+  color: #fff;
+}
+#hg-recommend-hint .hg-hint-sep {
+  width: 1px;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.18);
+}
+#hg-recommend-hint kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* 轻量 Toast 提示 */
+#hg-desktop-toast {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  z-index: 2147483645;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(16, 16, 20, 0.88);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+#hg-desktop-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* 快捷键帮助浮层 */
+#hg-shortcut-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+#hg-shortcut-modal.open {
+  display: flex;
+}
+#hg-shortcut-modal .hg-modal-card {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: #17171c;
+  color: #f3f4f6;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  padding: 16px 18px;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+#hg-shortcut-modal .hg-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+#hg-shortcut-modal .hg-modal-title {
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+  font-weight: 600;
+  color: #fff;
+}
+#hg-shortcut-modal .hg-modal-close {
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d1d5db;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px !important;
+  line-height: 1 !important;
+  padding: 0;
+}
+#hg-shortcut-modal .hg-modal-close:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+#hg-shortcut-modal .hg-grid {
+  display: grid;
+  gap: 6px;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+#hg-shortcut-modal .hg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+#hg-shortcut-modal .hg-row span {
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+  color: #e5e7eb;
+}
+#hg-shortcut-modal kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  color: #fff;
+  white-space: nowrap;
+}
+#hg-shortcut-modal .hg-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px !important;
+  color: #9ca3af;
+}
+#hg-shortcut-modal .hg-modal-foot-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f3f4f6;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px !important;
+  line-height: 1 !important;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+#hg-shortcut-modal .hg-modal-foot-btn:hover {
+  background: rgba(255, 59, 92, 0.22);
+  border-color: rgba(255, 59, 92, 0.55);
+  color: #fff;
+}

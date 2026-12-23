@@ -71,10 +71,10 @@ hongguo-desktop/
 ├── src-tauri/
 │   ├── tauri.conf.json     # Tauri 2.0 窗口与打包配置
 │   ├── Cargo.toml          # Rust 依赖与编译配置
+│   ├── inject/             # 网页注入脚本源码（标准 ESM 模块与独立 CSS，构建时由 esbuild 打包）
 │   └── src/
 │       ├── main.rs / lib.rs  # 桌面端窗口、托盘、全局快捷键与 IPC 命令
 │       ├── state.rs          # 主窗口/小窗状态与进度管理
-│       ├── inject.js         # 网页注入脚本（全集播放器浮层、轻提示、快捷键、净化）
 │       └── hg/               # Rust 片源引擎（设备签名、剧集列表、多路由取流、MP4 解密代理、云端进度）
 └── .github/workflows/
     └── release.yml         # macOS (arm64/x64) + Windows (x64) 云端打包发版

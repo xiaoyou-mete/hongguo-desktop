@@ -31,7 +31,7 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 const HOME_URL: &str = "https://hongguoduanju.com/";
-const INJECT_SCRIPT: &str = include_str!("inject.js");
+const INJECT_SCRIPT: &str = include_str!("generated/inject.bundle.js");
 #[cfg(target_os = "macos")]
 const MACOS_SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
 
