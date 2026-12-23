@@ -392,6 +392,75 @@
         border-color: rgba(255, 59, 92, 0.9);
         color: #fff;
       }
+      @keyframes hg-reaction-pop {
+        0% { transform: scale(1); }
+        40% { transform: scale(1.28); }
+        75% { transform: scale(0.94); }
+        100% { transform: scale(1); }
+      }
+      .hg-fp-btn.hg-fp-reaction-btn {
+        font-size: 12px !important;
+        line-height: 1 !important;
+        font-weight: 500 !important;
+        height: 28px;
+        padding: 0 10px;
+        gap: 4px;
+        transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      }
+      .hg-fp-btn.hg-fp-reaction-btn .hg-fp-reaction-label {
+        font-size: 12px !important;
+        line-height: 1 !important;
+        font-weight: 500 !important;
+        color: inherit !important;
+      }
+      .hg-fp-btn.hg-fp-reaction-btn svg {
+        width: 14px;
+        height: 14px;
+        display: block;
+        flex: 0 0 auto;
+        transition: transform 0.14s ease;
+      }
+      .hg-fp-btn.hg-fp-reaction-btn:active svg {
+        transform: scale(0.86);
+      }
+      .hg-fp-btn.is-liked svg,
+      .hg-fp-btn.is-favorited svg {
+        animation: hg-reaction-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .hg-fp-btn.is-liked {
+        background: rgba(255, 59, 92, 0.22);
+        border-color: rgba(255, 77, 106, 0.68);
+        color: #ff8fa3;
+      }
+      .hg-fp-btn.is-liked:hover:not(:disabled) {
+        background: rgba(255, 59, 92, 0.32);
+        color: #ffb3c1;
+      }
+      .hg-fp-btn.is-liked svg {
+        color: #ff4d6a;
+      }
+      .hg-fp-btn.is-favorited {
+        background: rgba(245, 158, 11, 0.2);
+        border-color: rgba(251, 191, 36, 0.62);
+        color: #fde68a;
+      }
+      .hg-fp-btn.is-favorited:hover:not(:disabled) {
+        background: rgba(245, 158, 11, 0.3);
+        color: #fef3c7;
+      }
+      .hg-fp-btn.is-favorited svg {
+        color: #fbbf24;
+      }
+      @media (max-width: 820px) {
+        .hg-fp-btn.hg-fp-reaction-btn .hg-fp-reaction-label {
+          display: none;
+        }
+        .hg-fp-btn.hg-fp-reaction-btn {
+          width: 30px;
+          padding: 0;
+          justify-content: center;
+        }
+      }
       .hg-fp-quality-wrap {
         position: relative;
         display: inline-flex;
@@ -2023,6 +2092,15 @@
     lastProgressSavedAt: 0,
     lastCloudSyncAt: 0,
     lastCloudSyncKey: "",
+    reactionSeriesId: "",
+    liked: false,
+    favorited: false,
+    reactionSignedIn: null,
+    likeBusy: false,
+    favoriteBusy: false,
+    reactionSeq: 0,
+    likeSeq: 0,
+    favSeq: 0,
   };
 
   // ---- 独立小窗播放器联动 ----
@@ -2727,6 +2805,14 @@
             </div>
           </div>
           <div class="hg-fp-footer-right">
+            <button class="hg-fp-btn hg-fp-reaction-btn" id="hg-fp-like" type="button" aria-pressed="false" title="点赞当前剧集 (L)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              <span class="hg-fp-reaction-label" id="hg-fp-like-label">点赞</span>
+            </button>
+            <button class="hg-fp-btn hg-fp-reaction-btn" id="hg-fp-fav" type="button" aria-pressed="false" title="收藏当前剧集 (B)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span class="hg-fp-reaction-label" id="hg-fp-fav-label">收藏</span>
+            </button>
             <div class="hg-fp-quality-wrap">
               <button class="hg-fp-btn" id="hg-fp-quality-btn" type="button" title="切换清晰度">自动 ▾</button>
               <div class="hg-fp-quality-menu" id="hg-fp-quality-menu" role="menu"></div>
@@ -2977,6 +3063,12 @@
       setFpVolume(cur + (e.deltaY < 0 ? 0.05 : -0.05), true);
     }, { passive: false });
 
+    overlay.querySelector("#hg-fp-like").addEventListener("click", () => {
+      toggleSeriesLike();
+    });
+    overlay.querySelector("#hg-fp-fav").addEventListener("click", () => {
+      toggleSeriesFavorite();
+    });
     overlay.querySelector("#hg-fp-pin").addEventListener("click", () => {
       invoke("toggle_always_on_top")
         .then((snap) => window.__HONGGUO_DESKTOP__.syncState(snap))
@@ -3249,6 +3341,164 @@
     }
     if (autoBtn) autoBtn.classList.toggle("is-on", fullPlayer.autoNext);
     if (drawerBtn) drawerBtn.classList.toggle("is-on", fullPlayer.drawerOpen);
+    syncReactionButtons();
+  }
+
+  function syncReactionButtons() {
+    const likeBtn = document.getElementById("hg-fp-like");
+    const likeLabel = document.getElementById("hg-fp-like-label");
+    if (likeBtn) {
+      const liked = !!fullPlayer.liked;
+      likeBtn.classList.toggle("is-liked", liked);
+      likeBtn.setAttribute("aria-pressed", liked ? "true" : "false");
+      likeBtn.title = liked ? "取消点赞 (L)" : "点赞当前剧集 (L)";
+      const svg = likeBtn.querySelector("svg");
+      if (svg) svg.setAttribute("fill", liked ? "currentColor" : "none");
+      if (likeLabel) likeLabel.textContent = liked ? "已赞" : "点赞";
+    }
+    const favBtn = document.getElementById("hg-fp-fav");
+    const favLabel = document.getElementById("hg-fp-fav-label");
+    if (favBtn) {
+      const favorited = !!fullPlayer.favorited;
+      favBtn.classList.toggle("is-favorited", favorited);
+      favBtn.setAttribute("aria-pressed", favorited ? "true" : "false");
+      favBtn.title = favorited ? "取消收藏 (B)" : "收藏当前剧集 (B)";
+      const svg = favBtn.querySelector("svg");
+      if (svg) svg.setAttribute("fill", favorited ? "currentColor" : "none");
+      if (favLabel) favLabel.textContent = favorited ? "已藏" : "收藏";
+    }
+  }
+
+  async function loadSeriesReactionStatus(seriesId) {
+    const sid = String(seriesId || "").trim();
+    const seq = ++fullPlayer.reactionSeq;
+    const likeEpoch = ++fullPlayer.likeSeq;
+    const favEpoch = ++fullPlayer.favSeq;
+    fullPlayer.reactionSeriesId = sid;
+    fullPlayer.liked = false;
+    fullPlayer.favorited = false;
+    fullPlayer.reactionSignedIn = null;
+    fullPlayer.likeBusy = false;
+    fullPlayer.favoriteBusy = false;
+    syncReactionButtons();
+    if (!sid) return;
+    try {
+      const res = await invoke("get_series_reaction_status", { seriesId: sid });
+      if (seq !== fullPlayer.reactionSeq || fullPlayer.seriesId !== sid) return;
+      fullPlayer.reactionSignedIn = !!res?.signed_in;
+      if (res?.signed_in) {
+        // Never let a slower initial status fetch overwrite a newer user click.
+        if (res.like_known && likeEpoch === fullPlayer.likeSeq) {
+          fullPlayer.liked = !!res.liked;
+        }
+        if (res.favorite_known && favEpoch === fullPlayer.favSeq) {
+          fullPlayer.favorited = !!res.favorited;
+        }
+      }
+      syncReactionButtons();
+    } catch (err) {
+      console.warn("[HG] get_series_reaction_status failed:", err);
+    }
+  }
+
+  async function toggleSeriesLike() {
+    if (!fullPlayer.open || !fullPlayer.seriesId || fullPlayer.likeBusy) return;
+    if (fullPlayer.reactionSignedIn === false) {
+      showToast("请先登录红果账号后再点赞");
+      return;
+    }
+    const sid = String(fullPlayer.seriesId);
+    const ep = fullPlayer.episodes[fullPlayer.currentIndex];
+    const prev = !!fullPlayer.liked;
+    const next = !prev;
+    const seq = fullPlayer.reactionSeq;
+    const likeEpoch = ++fullPlayer.likeSeq;
+    fullPlayer.likeBusy = true;
+    // Optimistic update: reflect the new state immediately and revert on failure.
+    fullPlayer.liked = next;
+    syncReactionButtons();
+    try {
+      const res = await invoke("set_series_like", {
+        seriesId: sid,
+        videoId: ep?.vid || null,
+        liked: next,
+      });
+      if (seq !== fullPlayer.reactionSeq || likeEpoch !== fullPlayer.likeSeq || fullPlayer.seriesId !== sid) return;
+      if (res && res.signed_in === false) {
+        fullPlayer.reactionSignedIn = false;
+        fullPlayer.liked = prev;
+        showToast("请先登录红果账号后再点赞");
+        return;
+      }
+      if (!res?.ok) {
+        console.warn("[HG] set_series_like failed:", res);
+        fullPlayer.liked = typeof res?.active === "boolean" ? res.active : prev;
+        showToast(res?.error || (next ? "点赞失败，已恢复状态" : "取消点赞失败，已恢复状态"), 2600);
+        return;
+      }
+      fullPlayer.reactionSignedIn = true;
+      fullPlayer.liked = !!res.active;
+    } catch (err) {
+      if (seq !== fullPlayer.reactionSeq || likeEpoch !== fullPlayer.likeSeq || fullPlayer.seriesId !== sid) return;
+      console.warn("[HG] set_series_like threw:", err);
+      fullPlayer.liked = prev;
+      const msg = typeof err === "string" ? err : err?.message || "点赞操作失败";
+      showToast(`${msg}，已恢复状态`, 2600);
+    } finally {
+      if (seq === fullPlayer.reactionSeq && fullPlayer.seriesId === sid) {
+        fullPlayer.likeBusy = false;
+        syncReactionButtons();
+      }
+    }
+  }
+
+  async function toggleSeriesFavorite() {
+    if (!fullPlayer.open || !fullPlayer.seriesId || fullPlayer.favoriteBusy) return;
+    if (fullPlayer.reactionSignedIn === false) {
+      showToast("请先登录红果账号后再收藏");
+      return;
+    }
+    const sid = String(fullPlayer.seriesId);
+    const prev = !!fullPlayer.favorited;
+    const next = !prev;
+    const seq = fullPlayer.reactionSeq;
+    const favEpoch = ++fullPlayer.favSeq;
+    fullPlayer.favoriteBusy = true;
+    // Optimistic update: reflect the new state immediately and revert on failure.
+    fullPlayer.favorited = next;
+    syncReactionButtons();
+    try {
+      const res = await invoke("set_account_favorite", {
+        seriesId: sid,
+        favorite: next,
+      });
+      if (seq !== fullPlayer.reactionSeq || favEpoch !== fullPlayer.favSeq || fullPlayer.seriesId !== sid) return;
+      if (res && res.signed_in === false) {
+        fullPlayer.reactionSignedIn = false;
+        fullPlayer.favorited = prev;
+        showToast("请先登录红果账号后再收藏");
+        return;
+      }
+      if (!res?.ok) {
+        console.warn("[HG] set_account_favorite failed:", res);
+        fullPlayer.favorited = typeof res?.active === "boolean" ? res.active : prev;
+        showToast(res?.error || (next ? "收藏失败，已恢复状态" : "取消收藏失败，已恢复状态"), 2600);
+        return;
+      }
+      fullPlayer.reactionSignedIn = true;
+      fullPlayer.favorited = !!res.active;
+    } catch (err) {
+      if (seq !== fullPlayer.reactionSeq || favEpoch !== fullPlayer.favSeq || fullPlayer.seriesId !== sid) return;
+      console.warn("[HG] set_account_favorite threw:", err);
+      fullPlayer.favorited = prev;
+      const msg = typeof err === "string" ? err : err?.message || "收藏操作失败";
+      showToast(`${msg}，已恢复状态`, 2600);
+    } finally {
+      if (seq === fullPlayer.reactionSeq && fullPlayer.seriesId === sid) {
+        fullPlayer.favoriteBusy = false;
+        syncReactionButtons();
+      }
+    }
   }
 
   function renderFullEpisodeGrid() {
@@ -3414,6 +3664,7 @@
     overlay.classList.add("open");
     toggleFullPlayerDrawer(!desktopState.mini_mode);
     syncFullPlayerHeaderButtons();
+    loadSeriesReactionStatus(seriesId);
 
     const titleEl = document.getElementById("hg-fp-title");
     if (titleEl) titleEl.textContent = "正在加载全集目录...";
@@ -3472,6 +3723,9 @@
     fullPlayer.dismissedSeriesId = fullPlayer.seriesId;
     fullPlayer.open = false;
     fullPlayer.requestSeq += 1;
+    fullPlayer.reactionSeq += 1;
+    fullPlayer.likeBusy = false;
+    fullPlayer.favoriteBusy = false;
     document.documentElement.classList.remove("hg-fullplay-open");
     const overlay = document.getElementById("hg-full-player-overlay");
     if (overlay) overlay.classList.remove("open");
@@ -3514,6 +3768,7 @@
             <div class="hg-row"><span>调节倍速（0.75x ~ 3x）</span><span><kbd>[</kbd> / <kbd>]</kbd></span></div>
             <div class="hg-row"><span>静音切换 / 清屏 / 全屏 / 选集</span><span><kbd>M</kbd> <kbd>C</kbd> <kbd>F</kbd> <kbd>E</kbd></span></div>
             <div class="hg-row"><span>开启 / 关闭弹幕（全集播放器内）</span><kbd>D</kbd></div>
+            <div class="hg-row"><span>点赞 / 收藏（全集播放器内）</span><span><kbd>L</kbd> / <kbd>B</kbd></span></div>
             <div class="hg-row"><span>打开 / 关闭此帮助面板</span><kbd>?</kbd></div>
           </div>
         </div>
@@ -3649,6 +3904,14 @@
             case "KeyD":
               e.preventDefault();
               toggleDanmakuEnabled(false);
+              return;
+            case "KeyL":
+              e.preventDefault();
+              toggleSeriesLike();
+              return;
+            case "KeyB":
+              e.preventDefault();
+              toggleSeriesFavorite();
               return;
             case "KeyF":
               if (video) {

@@ -30,6 +30,9 @@
     "allow-prefetch-series",
     "allow-get-cloud-progress",
     "allow-sync-cloud-progress",
+    "allow-get-series-reaction-status",
+    "allow-set-series-like",
+    "allow-set-account-favorite",
     "allow-resolve-episode-stream",
     "allow-fetch-episode-danmaku"
   ]

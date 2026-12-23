@@ -2,8 +2,10 @@ mod hg;
 mod state;
 
 use hg::{
-    account::CloudProgress, api::SeriesEpisodes, danmaku::DanmakuResponse, BridgeStatus, HgEngine,
-    ResolvedStream,
+    account::{AccountReactionStatus, CloudProgress, ReactionActionResult},
+    api::SeriesEpisodes,
+    danmaku::DanmakuResponse,
+    BridgeStatus, HgEngine, ResolvedStream,
 };
 use state::{
     AppState, DesktopStateSnapshot, MiniProgressUpdate, MiniSession, MINI_HEIGHT, MINI_LAND_HEIGHT,
@@ -828,6 +830,85 @@ async fn sync_cloud_progress(
 }
 
 #[tauri::command]
+async fn get_series_reaction_status(
+    window: WebviewWindow,
+    engine: tauri::State<'_, Arc<HgEngine>>,
+    series_id: String,
+) -> Result<AccountReactionStatus, String> {
+    let Some(cookie) = extract_webview_session_cookie(&window) else {
+        return Ok(AccountReactionStatus {
+            signed_in: false,
+            series_id,
+            liked: false,
+            favorited: false,
+            on_shelf: false,
+            folder_ids: Vec::new(),
+            like_known: false,
+            favorite_known: false,
+            warning: None,
+        });
+    };
+    engine.get_reaction_status(&cookie, &series_id).await
+}
+
+#[tauri::command]
+async fn set_series_like(
+    window: WebviewWindow,
+    engine: tauri::State<'_, Arc<HgEngine>>,
+    series_id: String,
+    video_id: Option<String>,
+    liked: bool,
+) -> Result<ReactionActionResult, String> {
+    let Some(cookie) = extract_webview_session_cookie(&window) else {
+        return Ok(ReactionActionResult {
+            ok: false,
+            signed_in: false,
+            active: !liked,
+            confirmed: false,
+            error: Some("请先登录红果账号后再点赞".to_string()),
+        });
+    };
+    match engine
+        .set_like(&cookie, &series_id, video_id.as_deref(), liked)
+        .await
+    {
+        Ok(()) => Ok(ReactionActionResult {
+            ok: true,
+            signed_in: true,
+            active: liked,
+            confirmed: true,
+            error: None,
+        }),
+        Err(err) => Ok(ReactionActionResult {
+            ok: false,
+            signed_in: true,
+            active: !liked,
+            confirmed: false,
+            error: Some(err),
+        }),
+    }
+}
+
+#[tauri::command]
+async fn set_account_favorite(
+    window: WebviewWindow,
+    engine: tauri::State<'_, Arc<HgEngine>>,
+    series_id: String,
+    favorite: bool,
+) -> Result<ReactionActionResult, String> {
+    let Some(cookie) = extract_webview_session_cookie(&window) else {
+        return Ok(ReactionActionResult {
+            ok: false,
+            signed_in: false,
+            active: !favorite,
+            confirmed: false,
+            error: Some("请先登录红果账号后再收藏".to_string()),
+        });
+    };
+    Ok(engine.set_favorite(&cookie, &series_id, favorite).await)
+}
+
+#[tauri::command]
 async fn fetch_episode_danmaku(
     engine: tauri::State<'_, Arc<HgEngine>>,
     series_id: String,
@@ -1242,6 +1323,9 @@ pub fn run() {
             prefetch_series,
             get_cloud_progress,
             sync_cloud_progress,
+            get_series_reaction_status,
+            set_series_like,
+            set_account_favorite,
             resolve_episode_stream,
             fetch_episode_danmaku,
         ])

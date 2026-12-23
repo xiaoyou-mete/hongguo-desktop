@@ -11,7 +11,7 @@ use rand::RngCore;
 use reqwest::Client;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -19,6 +19,18 @@ const ACCOUNT_HOSTS: &[&str] = &[
     "api5-normal-sinfonlinea.fqnovel.com",
     "api5-normal-sinfonlineb.fqnovel.com",
 ];
+const ACCOUNT_READ_HOSTS: &[&str] = &[
+    "api5-normal-sinfonlinea.fqnovel.com",
+    "api5-normal-sinfonlineb.fqnovel.com",
+    "api5-normal-sinfonlinec.fqnovel.com",
+];
+const ACCOUNT_LIKE_HOSTS: &[&str] = &[
+    "api5-normal-lq.fqnovel.com",
+    "api5-normal-sinfonlinea.fqnovel.com",
+    "api5-normal-sinfonlineb.fqnovel.com",
+];
+const WEB_PASSPORT_INFO_URL: &str = "https://hongguoduanju.com/passport/account/info/v2/?aid=513755&passport_jssdk_version=3.4.10&passport_jssdk_type=normal&account_sdk_source=web&is_from_ttaccountsdk=1&language=zh";
+const WEB_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
 
 const SBOX_B64: &str = concat!(
     "+n0Ia5xZs0sEXznQOEqRmQBnpiCf9U2Ccybu3xhmgzOAAxn72f6uqqmwUsYL83kl",
@@ -66,6 +78,81 @@ pub struct CloudProgress {
     pub current_time: f64,
     pub duration: f64,
     pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AccountReactionStatus {
+    pub signed_in: bool,
+    pub series_id: String,
+    pub liked: bool,
+    pub favorited: bool,
+    pub on_shelf: bool,
+    pub folder_ids: Vec<String>,
+    pub like_known: bool,
+    pub favorite_known: bool,
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReactionActionResult {
+    pub ok: bool,
+    pub signed_in: bool,
+    pub active: bool,
+    pub confirmed: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct AccountHttpError {
+    message: String,
+    status: Option<u16>,
+}
+
+impl AccountHttpError {
+    fn msg(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            status: None,
+        }
+    }
+
+    fn http(status: u16) -> Self {
+        Self {
+            message: format!("HTTP {status}"),
+            status: Some(status),
+        }
+    }
+
+    fn is_retryable(&self) -> bool {
+        matches!(self.status, Some(429 | 502 | 503 | 504))
+            || self.message.contains("timed out")
+            || self.message.contains("TIMEOUT")
+    }
+}
+
+#[derive(Debug, Clone)]
+struct FolderMembership {
+    folder_id: String,
+    item_id: String,
+    content_type: u32,
+    book_type: u32,
+}
+
+#[derive(Debug, Clone)]
+struct FavoriteEntry {
+    series_id: String,
+    item_id: String,
+    on_shelf: bool,
+    folder_ids: Vec<String>,
+    memberships: Vec<FolderMembership>,
+}
+
+#[derive(Debug, Clone)]
+struct FavoritesSnapshot {
+    entries: Vec<FavoriteEntry>,
+    shelf_ok: bool,
+    complete: bool,
+    warning: Option<String>,
 }
 
 fn sbox_v3() -> &'static [u8] {
@@ -743,15 +830,139 @@ fn extract_csrf_token(cookie: &str) -> Option<String> {
     None
 }
 
-async fn send_account_request(
+fn is_valid_numeric_id(value: &str, min_len: usize, max_len: usize) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() >= min_len
+        && bytes.len() <= max_len
+        && bytes[0] != b'0'
+        && bytes.iter().all(|b| b.is_ascii_digit())
+}
+
+fn value_to_id_string(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::Number(n)) => {
+            if let Some(u) = n.as_u64() {
+                u.to_string()
+            } else if let Some(i) = n.as_i64() {
+                i.to_string()
+            } else {
+                String::new()
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+fn pick_id_field(obj: &Value, keys: &[&str], min_len: usize) -> String {
+    for &key in keys {
+        let candidate = value_to_id_string(obj.get(key));
+        if is_valid_numeric_id(&candidate, min_len, 30) {
+            return candidate;
+        }
+    }
+    String::new()
+}
+
+fn pick_positive_u32(obj: &Value, keys: &[&str]) -> u32 {
+    for &key in keys {
+        if let Some(v) = obj.get(key) {
+            if let Some(u) = v.as_u64() {
+                if u > 0 {
+                    return u.min(u32::MAX as u64) as u32;
+                }
+            } else if let Some(s) = v.as_str() {
+                if let Ok(u) = s.trim().parse::<u64>() {
+                    if u > 0 {
+                        return u.min(u32::MAX as u64) as u32;
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+fn check_account_payload_ok(json: &Value, api_path: &str) -> Result<(), String> {
+    if !json.is_object() {
+        return Err("红果账号接口返回格式异常".to_string());
+    }
+    let data_err_code = json
+        .get("data")
+        .and_then(|d| d.get("error_code"))
+        .filter(|v| !v.is_null())
+        .map(|v| value_to_id_string(Some(v)))
+        .filter(|s| !s.is_empty() && s != "0");
+    if let Some(code) = data_err_code {
+        eprintln!("[CloudSync] {api_path} rejected data.error_code={code} body={}", json_preview(json));
+        return Err(format!("云端返回错误 (code={code})"));
+    }
+    let raw_top_code = json
+        .get("code")
+        .or_else(|| json.get("Code"))
+        .or_else(|| json.get("error_code"))
+        .filter(|v| !v.is_null())
+        .map(|v| value_to_id_string(Some(v)))
+        .filter(|s| !s.is_empty());
+    if let Some(ref code) = raw_top_code {
+        if code != "0" {
+            eprintln!("[CloudSync] {api_path} rejected code={code} body={}", json_preview(json));
+            let msg = json
+                .get("data")
+                .and_then(|d| d.get("description"))
+                .or_else(|| json.get("message"))
+                .or_else(|| json.get("msg"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            return Err(match msg {
+                Some(m) => m.chars().take(120).collect(),
+                None => format!("云端返回错误 (code={code})"),
+            });
+        }
+        // Explicitly code == 0 (e.g. /novel/articleapi/do_action/v1/ returns message="请求成功").
+        return Ok(());
+    }
+    if let Some(msg) = json.get("message").and_then(|v| v.as_str()) {
+        let trimmed = msg.trim();
+        let is_ok_msg = trimmed.is_empty()
+            || trimmed.eq_ignore_ascii_case("success")
+            || trimmed.eq_ignore_ascii_case("ok")
+            || trimmed == "请求成功"
+            || trimmed == "操作成功";
+        if !is_ok_msg {
+            let desc = json
+                .get("data")
+                .and_then(|d| d.get("description"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(trimmed);
+            eprintln!("[CloudSync] {api_path} rejected message={desc} body={}", json_preview(json));
+            return Err(desc.chars().take(120).collect());
+        }
+    }
+    Ok(())
+}
+
+fn json_preview(value: &Value) -> String {
+    let raw = value.to_string();
+    raw.chars().take(240).collect()
+}
+
+async fn send_account_request_with_hosts(
     client: &Client,
     devices: &DeviceManager,
     api_path: &str,
     extra_params: &[(&str, &str)],
     payload: Option<Vec<u8>>,
     cookie: &str,
-) -> Result<Value, String> {
-    let identity = devices.get_or_register(client).await?;
+    hosts: &[&str],
+) -> Result<Value, AccountHttpError> {
+    let identity = devices
+        .get_or_register(client)
+        .await
+        .map_err(AccountHttpError::msg)?;
     let write = payload.is_some();
     let version_code = if write { "73932" } else { "72232" };
     let version_name = if write { "7.3.9.32" } else { "7.2.2.32" };
@@ -811,7 +1022,7 @@ async fn send_account_request(
         }
     }
     let (query, request_ticket) =
-        selected.ok_or_else(|| "无法生成账号同步签名".to_string())?;
+        selected.ok_or_else(|| AccountHttpError::msg("无法生成账号同步签名"))?;
 
     let ua = format!(
         "com.phoenix.read/{} (Linux; U; Android {}; zh_CN; {}; Build/{})",
@@ -822,8 +1033,8 @@ async fn send_account_request(
     let medusa = build_medusa_v3(&query, payload.as_deref(), khronos, &identity, version_name);
     let csrf = extract_csrf_token(cookie);
 
-    let mut last_err = String::from("云端同步请求失败");
-    for &host in ACCOUNT_HOSTS {
+    let mut last_err = AccountHttpError::msg("云端请求失败");
+    for &host in hosts {
         let url = format!("https://{host}{api_path}?{query}");
         let mut req = if write {
             client.post(&url)
@@ -860,33 +1071,75 @@ async fn send_account_request(
         match req.send().await {
             Ok(resp) => {
                 if !resp.status().is_success() {
-                    last_err = format!("HTTP {}", resp.status().as_u16());
+                    last_err = AccountHttpError::http(resp.status().as_u16());
                     continue;
                 }
-                let text = resp.text().await.map_err(|e| e.to_string())?;
+                let text = resp
+                    .text()
+                    .await
+                    .map_err(|e| AccountHttpError::msg(e.to_string()))?;
                 if text.trim().is_empty() {
-                    last_err = "EMPTY_RESPONSE".to_string();
+                    last_err = AccountHttpError::msg("EMPTY_RESPONSE");
                     continue;
                 }
                 let json: Value = serde_json::from_str(&text)
-                    .map_err(|e| format!("解析云端响应失败: {e}"))?;
-                let code = json
-                    .get("code")
-                    .or_else(|| json.get("Code"))
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0);
-                if code != 0 {
-                    eprintln!("[CloudSync] {api_path} rejected: code={code} body={}", &text[..text.len().min(200)]);
-                    return Err(format!("云端返回错误 (code={code})"));
-                }
+                    .map_err(|e| AccountHttpError::msg(format!("解析云端响应失败: {e}")))?;
+                check_account_payload_ok(&json, api_path).map_err(AccountHttpError::msg)?;
                 eprintln!("[CloudSync] {api_path} ok (host={host})");
                 return Ok(json);
             }
-            Err(e) => last_err = e.to_string(),
+            Err(e) => last_err = AccountHttpError::msg(e.to_string()),
         }
     }
 
     Err(last_err)
+}
+
+async fn send_account_request(
+    client: &Client,
+    devices: &DeviceManager,
+    api_path: &str,
+    extra_params: &[(&str, &str)],
+    payload: Option<Vec<u8>>,
+    cookie: &str,
+) -> Result<Value, String> {
+    send_account_request_with_hosts(
+        client,
+        devices,
+        api_path,
+        extra_params,
+        payload,
+        cookie,
+        ACCOUNT_HOSTS,
+    )
+    .await
+    .map_err(|e| e.message)
+}
+
+async fn fetch_passport_user_id(client: &Client, cookie: &str) -> Option<String> {
+    let mut req = client
+        .get(WEB_PASSPORT_INFO_URL)
+        .timeout(Duration::from_secs(5))
+        .header("User-Agent", WEB_UA)
+        .header("Accept", "application/json, text/plain, */*")
+        .header("Referer", "https://hongguoduanju.com/")
+        .header("Cookie", cookie);
+    if let Some(csrf) = extract_csrf_token(cookie) {
+        req = req.header("x-tt-passport-csrf-token", csrf);
+    }
+    let resp = req.send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let text = resp.text().await.ok()?;
+    let json: Value = serde_json::from_str(&text).ok()?;
+    let data = json.get("data")?;
+    let id = pick_id_field(data, &["user_id_str", "user_id"], 1);
+    if id.is_empty() {
+        None
+    } else {
+        Some(id)
+    }
 }
 
 pub async fn upload_cloud_progress(
@@ -1007,4 +1260,915 @@ pub async fn fetch_cloud_progress_list(
         });
     }
     Ok(out)
+}
+
+fn parse_shelf_favorites(payload: &Value) -> Result<Vec<FavoriteEntry>, String> {
+    let Some(data) = payload.get("data").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let Some(data_obj) = data.as_object() else {
+        return Err("官方收藏数据格式已变化".to_string());
+    };
+    if !data_obj.contains_key("video_shelf_info") {
+        return Err("官方收藏数据格式已变化".to_string());
+    }
+    let rows = match data_obj.get("video_shelf_info") {
+        Some(Value::Array(arr)) => arr,
+        Some(Value::Null) | None => return Ok(Vec::new()),
+        _ => return Err("官方收藏数据格式已变化".to_string()),
+    };
+
+    let mut entries = Vec::new();
+    let mut seen = HashSet::new();
+    for row in rows {
+        let video = row
+            .get("video_data")
+            .filter(|v| v.is_object())
+            .unwrap_or(row);
+        let sid = pick_id_field(video, &["series_id_str", "series_id"], 1);
+        let sid = if sid.is_empty() {
+            pick_id_field(row, &["series_id_str", "series_id", "book_id_str", "book_id"], 1)
+        } else {
+            sid
+        };
+        if sid.is_empty() || !seen.insert(sid.clone()) {
+            continue;
+        }
+        let item_id = pick_id_field(
+            row,
+            &["book_id_str", "book_id", "series_id_str", "series_id"],
+            1,
+        );
+        entries.push(FavoriteEntry {
+            item_id: if item_id.is_empty() { sid.clone() } else { item_id },
+            series_id: sid,
+            on_shelf: true,
+            folder_ids: Vec::new(),
+            memberships: Vec::new(),
+        });
+    }
+    Ok(entries)
+}
+
+fn parse_folder_ids(payload: &Value) -> (Vec<String>, bool, Option<u64>) {
+    let Some(data) = payload.get("data").filter(|v| v.is_object()) else {
+        return (Vec::new(), false, None);
+    };
+    let mut ids = Vec::new();
+    if let Some(folders) = data.get("folders").and_then(|v| v.as_array()) {
+        for row in folders {
+            let fid = pick_id_field(row, &["folder_id_str", "folder_id"], 1);
+            if !fid.is_empty() {
+                ids.push(fid);
+            }
+        }
+    }
+    let has_more = data.get("has_more").and_then(|v| v.as_bool()).unwrap_or(false);
+    let next_offset = data.get("next_offset").and_then(|v| v.as_u64());
+    (ids, has_more, next_offset)
+}
+
+fn build_folder_detail_payload(folder_id: &str, offset: u64, limit: u64) -> Result<Vec<u8>, String> {
+    if !is_valid_numeric_id(folder_id, 1, 30) {
+        return Err("收藏夹编号无效".to_string());
+    }
+    Ok(format!(
+        r#"{{"folder_id":{folder_id},"offset":{offset},"limit":{limit},"has_detail":true}}"#
+    )
+    .into_bytes())
+}
+
+fn parse_folder_items(payload: &Value, folder_id: &str) -> (Vec<FavoriteEntry>, bool, Option<u64>) {
+    let Some(data) = payload.get("data").filter(|v| v.is_object()) else {
+        return (Vec::new(), false, None);
+    };
+    let mut entries = Vec::new();
+    if let Some(items) = data.get("items").and_then(|v| v.as_array()) {
+        for row in items {
+            let video = row.get("video_detail").filter(|v| v.is_object());
+            let video_data = video.and_then(|v| v.get("video_data")).filter(|v| v.is_object());
+            let mut sid = video_data
+                .map(|vd| pick_id_field(vd, &["series_id_str", "series_id", "book_id_str", "book_id"], 1))
+                .unwrap_or_default();
+            if sid.is_empty() {
+                sid = video
+                    .map(|v| pick_id_field(v, &["series_id_str", "series_id", "book_id_str", "book_id"], 1))
+                    .unwrap_or_default();
+            }
+            if sid.is_empty() {
+                sid = pick_id_field(row, &["series_id_str", "series_id", "book_id_str", "book_id"], 1);
+            }
+            if sid.is_empty() {
+                continue;
+            }
+            let item_id = pick_id_field(row, &["item_id_str", "item_id", "book_id_str", "book_id"], 1);
+            let item_id = if item_id.is_empty() { sid.clone() } else { item_id };
+            let book_type = pick_positive_u32(row, &["book_type"])
+                .max(video.map(|v| pick_positive_u32(v, &["book_type"])).unwrap_or(0))
+                .max(2);
+            let content_type = pick_positive_u32(row, &["content_type"])
+                .max(video.map(|v| pick_positive_u32(v, &["content_type"])).unwrap_or(0))
+                .max(1);
+            entries.push(FavoriteEntry {
+                series_id: sid,
+                item_id: item_id.clone(),
+                on_shelf: false,
+                folder_ids: vec![folder_id.to_string()],
+                memberships: vec![FolderMembership {
+                    folder_id: folder_id.to_string(),
+                    item_id,
+                    content_type,
+                    book_type,
+                }],
+            });
+        }
+    }
+    let has_more = data.get("has_more").and_then(|v| v.as_bool()).unwrap_or(false);
+    let next_offset = data.get("next_offset").and_then(|v| v.as_u64());
+    (entries, has_more, next_offset)
+}
+
+fn merge_favorite_entries(shelf: Vec<FavoriteEntry>, folder_rows: Vec<FavoriteEntry>) -> Vec<FavoriteEntry> {
+    let mut by_id: HashMap<String, FavoriteEntry> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    for row in shelf.into_iter().chain(folder_rows.into_iter()) {
+        if let Some(existing) = by_id.get_mut(&row.series_id) {
+            if row.on_shelf {
+                existing.on_shelf = true;
+            }
+            if existing.item_id.is_empty() && !row.item_id.is_empty() {
+                existing.item_id = row.item_id;
+            }
+            for fid in row.folder_ids {
+                if !existing.folder_ids.contains(&fid) {
+                    existing.folder_ids.push(fid);
+                }
+            }
+            for mem in row.memberships {
+                if !existing
+                    .memberships
+                    .iter()
+                    .any(|m| m.folder_id == mem.folder_id && m.item_id == mem.item_id)
+                {
+                    existing.memberships.push(mem);
+                }
+            }
+        } else {
+            order.push(row.series_id.clone());
+            by_id.insert(row.series_id.clone(), row);
+        }
+    }
+    order.into_iter().filter_map(|id| by_id.remove(&id)).collect()
+}
+
+fn parse_liked_series_ids(payload: &Value) -> (Vec<String>, bool, u64) {
+    let Some(data) = payload.get("data").filter(|v| v.is_object()) else {
+        return (Vec::new(), false, 0);
+    };
+    let mut ids = Vec::new();
+    if let Some(rows) = data.get("mixed_data_list").and_then(|v| v.as_array()) {
+        for row in rows {
+            let Some(video) = row.get("video_data").filter(|v| v.is_object()) else {
+                continue;
+            };
+            let detail = video.get("video_detail").filter(|v| v.is_object());
+            let mut sid = detail
+                .map(|d| pick_id_field(d, &["series_id_str", "series_id"], 6))
+                .unwrap_or_default();
+            if sid.is_empty() {
+                sid = pick_id_field(video, &["series_id_str", "series_id"], 6);
+            }
+            if !sid.is_empty() {
+                ids.push(sid);
+            }
+        }
+    }
+    let has_more = data.get("has_more").and_then(|v| v.as_bool()).unwrap_or(false);
+    let next_offset = data.get("next_offset").and_then(|v| v.as_u64()).unwrap_or(0);
+    (ids, has_more, next_offset)
+}
+
+fn build_series_like_payload(series_id: &str, video_id: Option<&str>, liked: bool) -> Result<Vec<u8>, String> {
+    if !is_valid_numeric_id(series_id, 6, 30) {
+        return Err("剧集编号无效".to_string());
+    }
+    let vid = video_id
+        .map(str::trim)
+        .filter(|v| is_valid_numeric_id(v, 6, 30))
+        .unwrap_or(series_id);
+    let payload = json!({
+        "action_type": if liked { 3 } else { 4 },
+        "object_type": 6,
+        "object_id": vid,
+        "book_id": series_id,
+        "video_id": vid,
+        "action_category": 0,
+        "action_reason_remark": "",
+        "has_aigc_content": false,
+        "modify_count": 1,
+        "business_param": {
+            "shark_param": {
+                "enter_from": "ShortSeriesDetailActivity",
+                "previous_page": "MainFragmentActivity",
+                "page_list": "MainFragmentActivity,ShortSeriesDetailActivity",
+            }
+        }
+    });
+    serde_json::to_vec(&payload).map_err(|e| e.to_string())
+}
+
+fn build_favorite_update_payload(series_id: &str, favorite: bool, modify_time: u64) -> Result<Vec<u8>, String> {
+    if !is_valid_numeric_id(series_id, 1, 30) {
+        return Err("红果收藏剧集编号无效".to_string());
+    }
+    let mut entry = json!({
+        "book_id": series_id,
+        "book_type": 2,
+        "modify_time": modify_time,
+        "video_shelf_operate_type": if favorite { 0 } else { 1 },
+    });
+    if !favorite {
+        if let Some(obj) = entry.as_object_mut() {
+            obj.insert("group_name".to_string(), Value::String(String::new()));
+        }
+    }
+    let payload = if favorite {
+        json!({
+            "is_cancelled": false,
+            "shark_extra": {
+                "enter_from": "MainFragmentActivity",
+                "previous_page": "",
+                "page_list": "MainFragmentActivity",
+                "is_active_behavior": "true",
+                "inactive_type": "0",
+            },
+            "update_bookshelf_video_list": [entry],
+        })
+    } else {
+        json!({
+            "is_cancelled": false,
+            "update_bookshelf_video_list": [entry],
+        })
+    };
+    serde_json::to_vec(&payload).map_err(|e| e.to_string())
+}
+
+fn build_folder_remove_payload(
+    item_id: &str,
+    folder_ids: &[String],
+    content_type: u32,
+    book_type: u32,
+) -> Result<Vec<u8>, String> {
+    if !is_valid_numeric_id(item_id, 1, 30) {
+        return Err("收藏条目编号无效".to_string());
+    }
+    let item_json = serde_json::to_string(item_id).map_err(|e| e.to_string())?;
+    let mut ops = Vec::new();
+    let mut seen = HashSet::new();
+    for fid in folder_ids {
+        if is_valid_numeric_id(fid, 1, 30) && seen.insert(fid.as_str()) {
+            ops.push(format!(
+                r#"{{"operate_type":2,"item_id":{item_json},"folder_id":{fid},"book_type":{},"content_type":{}}}"#,
+                book_type.max(1),
+                content_type.max(1),
+            ));
+        }
+    }
+    if ops.is_empty() {
+        return Err("未找到收藏夹成员关系".to_string());
+    }
+    Ok(format!(r#"{{"operators":[{}]}}"#, ops.join(",")).into_bytes())
+}
+
+async fn fetch_shelf_favorites(
+    client: &Client,
+    devices: &DeviceManager,
+    cookie: &str,
+    user_id: Option<&str>,
+) -> Result<Vec<FavoriteEntry>, AccountHttpError> {
+    let params_owned: Vec<(&str, &str)> = match user_id {
+        Some(uid) if !uid.is_empty() => vec![("target_user_id", uid)],
+        _ => vec![],
+    };
+    let list_res = send_account_request_with_hosts(
+        client,
+        devices,
+        "/reading/bookapi/bookshelf/video/list/v1/",
+        &params_owned,
+        None,
+        cookie,
+        ACCOUNT_READ_HOSTS,
+    )
+    .await;
+    if let Ok(json) = list_res {
+        if let Ok(entries) = parse_shelf_favorites(&json) {
+            return Ok(entries);
+        }
+    }
+    let info_json = send_account_request_with_hosts(
+        client,
+        devices,
+        "/reading/bookapi/bookshelf/video/info/v1/",
+        &[],
+        None,
+        cookie,
+        ACCOUNT_READ_HOSTS,
+    )
+    .await?;
+    parse_shelf_favorites(&info_json).map_err(AccountHttpError::msg)
+}
+
+async fn fetch_folder_favorites(
+    client: &Client,
+    devices: &DeviceManager,
+    cookie: &str,
+) -> (Vec<FavoriteEntry>, bool, Option<String>) {
+    let mut folder_ids = Vec::new();
+    let mut offset: u64 = 0;
+    let mut list_complete = false;
+    let mut list_error: Option<AccountHttpError> = None;
+
+    for _ in 0..50 {
+        let payload = match serde_json::to_vec(&json!({
+            "offset": offset,
+            "count": 20,
+            "preview_items_limit": 0,
+            "has_detail": false,
+        })) {
+            Ok(b) => b,
+            Err(e) => {
+                list_error = Some(AccountHttpError::msg(e.to_string()));
+                break;
+            }
+        };
+        match send_account_request_with_hosts(
+            client,
+            devices,
+            "/reading/distribution/bookshelf_folder/list/v1/",
+            &[],
+            Some(payload),
+            cookie,
+            ACCOUNT_HOSTS,
+        )
+        .await
+        {
+            Ok(json) => {
+                let (page_ids, has_more, next_offset) = parse_folder_ids(&json);
+                folder_ids.extend(page_ids);
+                if !has_more {
+                    list_complete = true;
+                    break;
+                }
+                match next_offset {
+                    Some(next) if next > offset => offset = next,
+                    _ => {
+                        list_error = Some(AccountHttpError::msg("收藏夹列表分页数据无效"));
+                        break;
+                    }
+                }
+            }
+            Err(e) => {
+                if matches!(e.status, Some(404 | 405)) {
+                    // Server does not expose bookshelf folders; treat as empty cleanly.
+                    return (Vec::new(), true, None);
+                }
+                list_error = Some(e);
+                break;
+            }
+        }
+    }
+
+    if !list_complete {
+        return (
+            Vec::new(),
+            false,
+            Some(list_error.map(|e| e.message).unwrap_or_else(|| "收藏夹读取超时".to_string())),
+        );
+    }
+
+    let mut all_items = Vec::new();
+    let mut complete = true;
+    let mut first_warning: Option<String> = None;
+    for fid in folder_ids {
+        let mut item_offset: u64 = 0;
+        let mut limit: u64 = 20;
+        let mut folder_ok = false;
+        for _ in 0..200 {
+            let payload = match build_folder_detail_payload(&fid, item_offset, limit) {
+                Ok(b) => b,
+                Err(e) => {
+                    first_warning.get_or_insert(e);
+                    break;
+                }
+            };
+            match send_account_request_with_hosts(
+                client,
+                devices,
+                "/reading/distribution/bookshelf_folder/detail/v1/",
+                &[],
+                Some(payload),
+                cookie,
+                ACCOUNT_HOSTS,
+            )
+            .await
+            {
+                Ok(json) => {
+                    let (page_items, has_more, next_offset) = parse_folder_items(&json, &fid);
+                    all_items.extend(page_items);
+                    if !has_more {
+                        folder_ok = true;
+                        break;
+                    }
+                    match next_offset {
+                        Some(next) if next > item_offset => item_offset = next,
+                        _ => {
+                            first_warning.get_or_insert_with(|| "收藏夹分页数据无效".to_string());
+                            break;
+                        }
+                    }
+                }
+                Err(e) => {
+                    if e.is_retryable() && limit > 5 {
+                        limit = (limit / 2).max(5);
+                        continue;
+                    }
+                    first_warning.get_or_insert(e.message);
+                    break;
+                }
+            }
+        }
+        if !folder_ok {
+            complete = false;
+        }
+    }
+
+    (all_items, complete, first_warning)
+}
+
+async fn fetch_favorites_snapshot(
+    client: &Client,
+    devices: &DeviceManager,
+    cookie: &str,
+) -> Result<FavoritesSnapshot, String> {
+    let user_id = fetch_passport_user_id(client, cookie).await;
+    let (shelf_res, folder_res) = tokio::join!(
+        fetch_shelf_favorites(client, devices, cookie, user_id.as_deref()),
+        fetch_folder_favorites(client, devices, cookie),
+    );
+    let (folder_rows, folder_complete, folder_warning) = folder_res;
+    let (shelf_rows, shelf_warning) = match shelf_res {
+        Ok(rows) => (rows, None),
+        Err(e) => (Vec::new(), Some(e.message)),
+    };
+    let entries = merge_favorite_entries(shelf_rows, folder_rows);
+    if entries.is_empty() {
+        if let Some(ref err) = shelf_warning {
+            return Err(err.clone());
+        }
+    }
+    let warning = match (shelf_warning.as_ref(), folder_warning.as_ref()) {
+        (Some(s), Some(f)) => Some(format!("{s}；{f}")),
+        (Some(s), None) => Some(s.clone()),
+        (None, Some(f)) => Some(f.clone()),
+        (None, None) => None,
+    };
+    Ok(FavoritesSnapshot {
+        entries,
+        shelf_ok: shelf_warning.is_none(),
+        complete: shelf_warning.is_none() && folder_complete,
+        warning,
+    })
+}
+
+async fn fetch_liked_series_ids(
+    client: &Client,
+    devices: &DeviceManager,
+    cookie: &str,
+    target_series_id: Option<&str>,
+) -> Result<HashSet<String>, String> {
+    let mut liked = HashSet::new();
+    let mut offset: u64 = 0;
+    for _ in 0..5 {
+        let offset_str = offset.to_string();
+        let json = send_account_request_with_hosts(
+            client,
+            devices,
+            "/reading/ugc/action/mget/v",
+            &[
+                ("object_type_list", "6,15,10"),
+                ("action_type", "3"),
+                ("offset", &offset_str),
+                ("count", "100"),
+            ],
+            None,
+            cookie,
+            ACCOUNT_LIKE_HOSTS,
+        )
+        .await
+        .map_err(|e| e.message)?;
+        let (page_ids, has_more, next_offset) = parse_liked_series_ids(&json);
+        let found_target = target_series_id.is_some_and(|sid| page_ids.iter().any(|id| id == sid));
+        liked.extend(page_ids);
+        if found_target || !has_more || next_offset <= offset {
+            break;
+        }
+        offset = next_offset;
+    }
+    Ok(liked)
+}
+
+pub async fn get_series_reaction_status(
+    client: &Client,
+    devices: &DeviceManager,
+    cookie: &str,
+    series_id: &str,
+) -> AccountReactionStatus {
+    let (fav_res, like_res) = tokio::join!(
+        fetch_favorites_snapshot(client, devices, cookie),
+        fetch_liked_series_ids(client, devices, cookie, Some(series_id)),
+    );
+    let mut warnings = Vec::new();
+    let (favorited, on_shelf, folder_ids, favorite_known) = match fav_res {
+        Ok(snap) => {
+            if let Some(w) = snap.warning {
+                warnings.push(w);
+            }
+            if let Some(entry) = snap.entries.into_iter().find(|e| e.series_id == series_id) {
+                (true, entry.on_shelf, entry.folder_ids, true)
+            } else {
+                (false, false, Vec::new(), snap.complete)
+            }
+        }
+        Err(e) => {
+            warnings.push(format!("读取收藏状态失败: {e}"));
+            (false, false, Vec::new(), false)
+        }
+    };
+    let (liked, like_known) = match like_res {
+        Ok(ids) => (ids.contains(series_id), true),
+        Err(e) => {
+            warnings.push(format!("读取点赞状态失败: {e}"));
+            (false, false)
+        }
+    };
+    AccountReactionStatus {
+        signed_in: true,
+        series_id: series_id.to_string(),
+        liked,
+        favorited,
+        on_shelf,
+        folder_ids,
+        like_known,
+        favorite_known,
+        warning: if warnings.is_empty() {
+            None
+        } else {
+            Some(warnings.join("；"))
+        },
+    }
+}
+
+pub async fn set_series_like(
+    client: &Client,
+    devices: &DeviceManager,
+    cookie: &str,
+    series_id: &str,
+    video_id: Option<&str>,
+    liked: bool,
+) -> Result<(), String> {
+    let body = build_series_like_payload(series_id, video_id, liked)?;
+    match send_account_request(
+        client,
+        devices,
+        "/novel/articleapi/do_action/v1/",
+        &[],
+        Some(body),
+        cookie,
+    )
+    .await
+    {
+        Ok(_) => {
+            eprintln!("[CloudSync] set_series_like ok sid={series_id} vid={video_id:?} liked={liked}");
+            Ok(())
+        }
+        Err(err) => {
+            eprintln!("[CloudSync] set_series_like failed sid={series_id} vid={video_id:?} liked={liked} err={err}");
+            Err(err)
+        }
+    }
+}
+
+pub async fn set_account_favorite(
+    client: &Client,
+    devices: &DeviceManager,
+    cookie: &str,
+    series_id: &str,
+    favorite: bool,
+) -> ReactionActionResult {
+    if !is_valid_numeric_id(series_id, 1, 30) {
+        return ReactionActionResult {
+            ok: false,
+            signed_in: true,
+            active: !favorite,
+            confirmed: false,
+            error: Some("红果收藏剧集编号无效".to_string()),
+        };
+    }
+
+    let before = match fetch_favorites_snapshot(client, devices, cookie).await {
+        Ok(snap) => snap,
+        Err(e) => {
+            return ReactionActionResult {
+                ok: false,
+                signed_in: true,
+                active: !favorite,
+                confirmed: false,
+                error: Some(e),
+            };
+        }
+    };
+
+    let existing = before.entries.iter().find(|e| e.series_id == series_id);
+    if !favorite && !before.complete && !existing.is_some_and(|e| e.on_shelf) {
+        eprintln!(
+            "[CloudSync] set_account_favorite refused unfavorite sid={series_id}: incomplete read ({:?})",
+            before.warning
+        );
+        return ReactionActionResult {
+            ok: false,
+            signed_in: true,
+            active: true,
+            confirmed: false,
+            error: Some(
+                before
+                    .warning
+                    .unwrap_or_else(|| "官方收藏读取不完整，未执行取消收藏".to_string()),
+            ),
+        };
+    }
+
+    if favorite && existing.is_some_and(|e| e.on_shelf) {
+        return ReactionActionResult {
+            ok: true,
+            signed_in: true,
+            active: true,
+            confirmed: true,
+            error: None,
+        };
+    }
+    if !favorite && existing.is_none() {
+        return ReactionActionResult {
+            ok: true,
+            signed_in: true,
+            active: false,
+            confirmed: true,
+            error: None,
+        };
+    }
+
+    let mut write_err: Option<String> = None;
+    if favorite {
+        match build_favorite_update_payload(series_id, true, now_ms()) {
+            Ok(payload) => {
+                if let Err(e) = send_account_request(
+                    client,
+                    devices,
+                    "/reading/bookapi/bookshelf/video/update/v1/",
+                    &[],
+                    Some(payload),
+                    cookie,
+                )
+                .await
+                {
+                    write_err = Some(e);
+                }
+            }
+            Err(e) => write_err = Some(e),
+        }
+    } else if let Some(row) = existing {
+        if row.on_shelf {
+            match build_favorite_update_payload(series_id, false, now_ms()) {
+                Ok(payload) => {
+                    if let Err(e) = send_account_request(
+                        client,
+                        devices,
+                        "/reading/bookapi/bookshelf/video/update/v1/",
+                        &[],
+                        Some(payload),
+                        cookie,
+                    )
+                    .await
+                    {
+                        write_err = Some(e);
+                    }
+                }
+                Err(e) => write_err = Some(e),
+            }
+        }
+        // Group memberships by item_id so we remove from every folder carrying this series.
+        let mut by_item: HashMap<String, (Vec<String>, u32, u32)> = HashMap::new();
+        for mem in &row.memberships {
+            let entry = by_item
+                .entry(mem.item_id.clone())
+                .or_insert_with(|| (Vec::new(), mem.content_type, mem.book_type));
+            if !entry.0.contains(&mem.folder_id) {
+                entry.0.push(mem.folder_id.clone());
+            }
+        }
+        for (item_id, (folder_ids, content_type, book_type)) in by_item {
+            match build_folder_remove_payload(&item_id, &folder_ids, content_type, book_type) {
+                Ok(payload) => {
+                    if let Err(e) = send_account_request(
+                        client,
+                        devices,
+                        "/reading/distribution/bookshelf_folder/item/update/v1/",
+                        &[],
+                        Some(payload),
+                        cookie,
+                    )
+                    .await
+                    {
+                        write_err.get_or_insert(e);
+                    }
+                }
+                Err(e) => {
+                    write_err.get_or_insert(e);
+                }
+            }
+        }
+    }
+
+    let after = match fetch_favorites_snapshot(client, devices, cookie).await {
+        Ok(snap) => snap,
+        Err(e) => {
+            return ReactionActionResult {
+                ok: false,
+                signed_in: true,
+                active: !favorite,
+                confirmed: false,
+                error: Some(write_err.unwrap_or(e)),
+            };
+        }
+    };
+
+    let matched: Vec<&FavoriteEntry> = after
+        .entries
+        .iter()
+        .filter(|e| e.series_id == series_id)
+        .collect();
+    let present = !matched.is_empty();
+    let on_shelf = matched.iter().any(|e| e.on_shelf);
+    let confirmed = after.complete && if favorite { on_shelf } else { !present };
+    // For shelf-backed toggle operations, trust a clean shelf readback even if an unrelated folder timed out.
+    let had_folders_before = before
+        .entries
+        .iter()
+        .any(|e| e.series_id == series_id && !e.folder_ids.is_empty());
+    let effective_ok = if favorite {
+        on_shelf
+    } else {
+        confirmed || (write_err.is_none() && after.shelf_ok && !present && !had_folders_before)
+    };
+    let effective_active = if effective_ok {
+        favorite
+    } else if after.complete {
+        present
+    } else if favorite {
+        present
+    } else {
+        true
+    };
+    if !effective_ok {
+        eprintln!(
+            "[CloudSync] set_account_favorite unconfirmed sid={series_id} favorite={favorite} write_err={write_err:?} after_complete={} shelf_ok={} present={present} on_shelf={on_shelf} warning={:?}",
+            after.complete, after.shelf_ok, after.warning
+        );
+    }
+    ReactionActionResult {
+        ok: effective_ok,
+        signed_in: true,
+        active: effective_active,
+        confirmed,
+        error: if effective_ok {
+            None
+        } else {
+            Some(write_err.unwrap_or_else(|| {
+                if favorite {
+                    "加入收藏结果未确认，请稍后重试".to_string()
+                } else {
+                    "取消收藏结果未确认，请稍后重试".to_string()
+                }
+            }))
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_series_like_payload_matching_contract() {
+        let bytes = build_series_like_payload("7412345678901234567", Some("7498765432109876543"), true).unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["action_type"], 3);
+        assert_eq!(v["object_type"], 6);
+        assert_eq!(v["object_id"], "7498765432109876543");
+        assert_eq!(v["book_id"], "7412345678901234567");
+        assert_eq!(v["video_id"], "7498765432109876543");
+
+        let unlike = build_series_like_payload("7412345678901234567", None, false).unwrap();
+        let u: Value = serde_json::from_slice(&unlike).unwrap();
+        assert_eq!(u["action_type"], 4);
+        assert_eq!(u["object_id"], "7412345678901234567");
+    }
+
+    #[test]
+    fn preserves_19_digit_folder_id_in_raw_json_payloads() {
+        let fid = "7456789012345678901";
+        let detail = String::from_utf8(build_folder_detail_payload(fid, 20, 10).unwrap()).unwrap();
+        assert!(detail.contains(&format!(r#""folder_id":{fid}"#)));
+        assert!(!detail.contains(&format!(r#""folder_id":"{fid}""#)));
+
+        let remove = String::from_utf8(
+            build_folder_remove_payload("7411111111111111111", &[fid.to_string()], 4, 5).unwrap(),
+        )
+        .unwrap();
+        assert!(remove.contains(&format!(r#""folder_id":{fid}"#)));
+        assert!(remove.contains(r#""operate_type":2"#));
+        assert!(remove.contains(r#""content_type":4"#));
+        assert!(remove.contains(r#""book_type":5"#));
+    }
+
+    #[test]
+    fn parses_shelf_folders_and_likes_with_large_integers() {
+        let shelf = json!({
+            "code": 0,
+            "data": {
+                "video_shelf_info": [
+                    { "video_data": { "series_id": 7456789012345678901u64, "title": "测试剧" }, "book_type": 2, "content_type": 1 }
+                ]
+            }
+        });
+        let parsed_shelf = parse_shelf_favorites(&shelf).unwrap();
+        assert_eq!(parsed_shelf.len(), 1);
+        assert_eq!(parsed_shelf[0].series_id, "7456789012345678901");
+        assert!(parsed_shelf[0].on_shelf);
+
+        let empty_shelf = json!({ "code": 0, "data": { "video_shelf_info": null } });
+        assert!(parse_shelf_favorites(&empty_shelf).unwrap().is_empty());
+
+        let folder = json!({
+            "code": 0,
+            "data": {
+                "items": [{
+                    "item_id": 7499999999999999999u64,
+                    "book_type": 5,
+                    "content_type": 4,
+                    "video_detail": {
+                        "video_data": { "series_id": 7456789012345678901u64 }
+                    }
+                }],
+                "has_more": false
+            }
+        });
+        let (items, has_more, _) = parse_folder_items(&folder, "7488888888888888888");
+        assert!(!has_more);
+        assert_eq!(items[0].series_id, "7456789012345678901");
+        assert_eq!(items[0].item_id, "7499999999999999999");
+
+        let merged = merge_favorite_entries(parsed_shelf, items);
+        assert_eq!(merged.len(), 1);
+        assert!(merged[0].on_shelf);
+        assert_eq!(merged[0].folder_ids, vec!["7488888888888888888"]);
+        assert_eq!(merged[0].memberships[0].content_type, 4);
+        assert_eq!(merged[0].memberships[0].book_type, 5);
+
+        let likes = json!({
+            "code": 0,
+            "data": {
+                "mixed_data_list": [{
+                    "video_data": {
+                        "video_detail": { "series_id_str": "7412345678901234567" }
+                    }
+                }],
+                "has_more": true,
+                "next_offset": 100
+            }
+        });
+        let (like_ids, more, next) = parse_liked_series_ids(&likes);
+        assert_eq!(like_ids, vec!["7412345678901234567"]);
+        assert!(more);
+        assert_eq!(next, 100);
+    }
+
+    #[test]
+    fn checks_nested_data_error_code_and_message() {
+        assert!(check_account_payload_ok(&json!({"code": 0, "data": {"error_code": 0}}), "/test").is_ok());
+        assert!(check_account_payload_ok(&json!({"code": 0, "message": "请求成功", "data": {}}), "/test").is_ok());
+        assert!(check_account_payload_ok(&json!({"message": "请求成功", "data": {}}), "/test").is_ok());
+        assert!(check_account_payload_ok(&json!({"code": 0, "data": {"error_code": 1001}}), "/test").is_err());
+        assert!(check_account_payload_ok(&json!({"code": 1002, "message": "未登录"}), "/test").is_err());
+        assert!(check_account_payload_ok(&json!({"message": "error", "data": {"description": "未登录"}}), "/test").is_err());
+    }
 }

@@ -11,7 +11,10 @@ pub mod sm3;
 pub mod stream_server;
 pub mod v5;
 
-use account::{fetch_cloud_progress_list, upload_cloud_progress, CloudProgress};
+use account::{
+    fetch_cloud_progress_list, get_series_reaction_status, set_account_favorite, set_series_like,
+    upload_cloud_progress, AccountReactionStatus, CloudProgress, ReactionActionResult,
+};
 use api::{
     fetch_episode_list, fetch_play_url, is_valid_numeric_id, normalize_quality_id, PlayInfo,
     QualityOption, SeriesEpisodes,
@@ -493,6 +496,54 @@ impl HgEngine {
         }
         let list = fetch_cloud_progress_list(&self.client, &self.devices, cookie).await?;
         Ok(list.into_iter().find(|item| item.series_id == sid))
+    }
+
+    pub async fn get_reaction_status(
+        &self,
+        cookie: &str,
+        series_id: &str,
+    ) -> Result<AccountReactionStatus, String> {
+        let sid = series_id.trim();
+        if !is_valid_numeric_id(sid) {
+            return Err("无效的剧集 ID".to_string());
+        }
+        Ok(get_series_reaction_status(&self.client, &self.devices, cookie, sid).await)
+    }
+
+    pub async fn set_like(
+        &self,
+        cookie: &str,
+        series_id: &str,
+        video_id: Option<&str>,
+        liked: bool,
+    ) -> Result<(), String> {
+        let sid = series_id.trim();
+        if !is_valid_numeric_id(sid) {
+            return Err("无效的剧集 ID".to_string());
+        }
+        let vid = video_id
+            .map(str::trim)
+            .filter(|v| is_valid_numeric_id(v));
+        set_series_like(&self.client, &self.devices, cookie, sid, vid, liked).await
+    }
+
+    pub async fn set_favorite(
+        &self,
+        cookie: &str,
+        series_id: &str,
+        favorite: bool,
+    ) -> ReactionActionResult {
+        let sid = series_id.trim();
+        if !is_valid_numeric_id(sid) {
+            return ReactionActionResult {
+                ok: false,
+                signed_in: true,
+                active: !favorite,
+                confirmed: false,
+                error: Some("无效的剧集 ID".to_string()),
+            };
+        }
+        set_account_favorite(&self.client, &self.devices, cookie, sid, favorite).await
     }
 
     pub fn prefetch_series_bg(self: &Arc<Self>, series_id: String) {
