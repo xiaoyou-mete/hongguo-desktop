@@ -18,6 +18,8 @@ pub const GITHUB_REPO: &str = "hongguo-desktop";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MANIFEST_FILENAME: &str = "latest-update.json";
+const JUST_UPDATED_FILENAME: &str = "just-updated.json";
+const JUST_UPDATED_MAX_AGE_SECS: u64 = 180;
 const MAX_MANIFEST_BYTES: usize = 512 * 1024;
 const MIN_PACKAGE_BYTES: u64 = 64 * 1024;
 const MAX_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
@@ -1688,6 +1690,52 @@ fn compute_file_sha256(path: &Path) -> Result<String, String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JustUpdatedMarker {
+    pub from_version: String,
+    pub to_version: String,
+    pub updated_at: u64,
+}
+
+fn just_updated_marker_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join(JUST_UPDATED_FILENAME))
+}
+
+pub fn write_just_updated_marker(app: &AppHandle, to_version: &str) {
+    let Some(path) = just_updated_marker_path(app) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let marker = JustUpdatedMarker {
+        from_version: CURRENT_VERSION.to_string(),
+        to_version: normalize_version(to_version),
+        updated_at: now_unix_secs(),
+    };
+    if let Ok(json) = serde_json::to_string(&marker) {
+        let _ = fs::write(path, json);
+    }
+}
+
+pub fn take_just_updated_marker(app: &AppHandle) -> Option<JustUpdatedMarker> {
+    let path = just_updated_marker_path(app)?;
+    let raw = fs::read_to_string(&path).ok()?;
+    let _ = fs::remove_file(&path);
+    let marker: JustUpdatedMarker = serde_json::from_str(&raw).ok()?;
+    let age = now_unix_secs().saturating_sub(marker.updated_at);
+    if age <= JUST_UPDATED_MAX_AGE_SECS
+        && normalize_version(&marker.to_version) == normalize_version(CURRENT_VERSION)
+    {
+        Some(marker)
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct InstallResult {
     pub launched: bool,
@@ -1717,13 +1765,18 @@ pub async fn install_downloaded_update(
     match res {
         Ok(install_res) => {
             if install_res.will_restart {
+                write_just_updated_marker(app, &info.version);
                 let app_exit = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(180)).await;
+                    tokio::time::sleep(Duration::from_millis(60)).await;
                     let state = app_exit.state::<AppState>();
                     if let Some(win) = app_exit.get_webview_window("main") {
                         crate::capture_normal_bounds(&win, &state);
                         state.save_bounds(&app_exit);
+                        let _ = win.hide();
+                    }
+                    if let Some(mini) = app_exit.get_webview_window("mini") {
+                        let _ = mini.hide();
                     }
                     state.is_quitting.store(true, Ordering::SeqCst);
                     app_exit.exit(0);
@@ -1876,11 +1929,11 @@ BACKUP_APP="$4"
 STAGING_DIR="$5"
 
 i=0
-while [ "$i" -lt 150 ]; do
+while [ "$i" -lt 600 ]; do
   if ! kill -0 "$OLD_PID" 2>/dev/null; then
     break
   fi
-  sleep 0.2
+  sleep 0.05
   i=$((i + 1))
 done
 
@@ -1900,9 +1953,9 @@ if ! mv "$STAGED_APP" "$TARGET_APP"; then
   exit 1
 fi
 
-/usr/bin/xattr -cr "$TARGET_APP" 2>/dev/null || true
-rm -rf "$STAGING_DIR"
+# Launch the new version immediately after atomic swap; clean up backup asynchronously
 /usr/bin/open -n "$TARGET_APP" || /usr/bin/open "$TARGET_APP"
+(rm -rf "$STAGING_DIR" >/dev/null 2>&1 &)
 "#
 }
 

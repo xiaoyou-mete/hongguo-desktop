@@ -12,8 +12,8 @@ use hg::{
     BridgeStatus, HgEngine, ResolvedStream,
 };
 use state::{
-    AppState, DesktopStateSnapshot, MiniProgressUpdate, MiniSession, MINI_HEIGHT, MINI_LAND_HEIGHT,
-    MINI_LAND_WIDTH, MINI_WIDTH,
+    AppState, DesktopStateSnapshot, MiniProgressUpdate, MiniSession, SplashInfo, MINI_HEIGHT,
+    MINI_LAND_HEIGHT, MINI_LAND_WIDTH, MINI_WIDTH,
 };
 use updater::{InstallResult, UpdateConfigPatch, UpdateSnapshot, UpdaterState};
 use std::sync::Arc;
@@ -21,7 +21,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
+use tauri::window::Color;
 use tauri::{
     AppHandle, LogicalSize, Manager, PhysicalPosition, RunEvent, Theme, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -31,6 +32,8 @@ use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
 const HOME_URL: &str = "https://hongguoduanju.com/";
+const SPLASH_WIDTH: f64 = 340.0;
+const SPLASH_HEIGHT: f64 = 248.0;
 const INJECT_SCRIPT: &str = include_str!("generated/inject.bundle.js");
 #[cfg(target_os = "macos")]
 const MACOS_SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
@@ -124,7 +127,47 @@ fn push_progress_to_main(app: &AppHandle, update: &MiniProgressUpdate) {
     }
 }
 
+fn update_splash_stage(app: &AppHandle, stage: &str) {
+    let state = app.state::<AppState>();
+    if state.main_revealed.load(Ordering::SeqCst) {
+        return;
+    }
+    let formatted = state.update_splash_stage(stage);
+    if let Some(splash) = app.get_webview_window("splash") {
+        if let Ok(encoded) = serde_json::to_string(&formatted) {
+            let _ = splash.eval(format!("window.__HG_SPLASH__?.setStage({encoded});"));
+        }
+    }
+}
+
+fn reveal_main_window_once(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.main_revealed.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    if let Some(splash) = app.get_webview_window("splash") {
+        let _ = splash.eval("window.__HG_SPLASH__?.finish();");
+        let app_close = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(140)).await;
+            if let Some(s) = app_close.get_webview_window("splash") {
+                let _ = s.destroy();
+            }
+        });
+    }
+}
+
 fn show_and_focus_main(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if !state.main_revealed.load(Ordering::SeqCst) {
+        reveal_main_window_once(app);
+        return;
+    }
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
@@ -134,7 +177,10 @@ fn show_and_focus_main(app: &AppHandle) {
 
 pub(crate) fn capture_normal_bounds(win: &WebviewWindow, state: &AppState) {
     let mut guard = state.inner.lock().unwrap();
-    if win.is_minimized().unwrap_or(false) || win.is_fullscreen().unwrap_or(false) {
+    if !win.is_visible().unwrap_or(false)
+        || win.is_minimized().unwrap_or(false)
+        || win.is_fullscreen().unwrap_or(false)
+    {
         return;
     }
     let scale = win.scale_factor().unwrap_or(1.0);
@@ -613,6 +659,10 @@ fn start_mini_autohide_watcher(app: &AppHandle) {
 
 fn apply_boss_toggle(app: &AppHandle) {
     let state = app.state::<AppState>();
+    let splash_vis = app
+        .get_webview_window("splash")
+        .map(|w| w.is_visible().unwrap_or(false))
+        .unwrap_or(false);
     let main_vis = app
         .get_webview_window("main")
         .map(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
@@ -622,10 +672,13 @@ fn apply_boss_toggle(app: &AppHandle) {
         .map(|w| w.is_visible().unwrap_or(false))
         .unwrap_or(false);
 
-    if main_vis || mini_vis {
+    if splash_vis || main_vis || mini_vis {
         {
             let mut guard = state.inner.lock().unwrap();
             guard.mini_hidden_by_hover = false;
+        }
+        if let Some(splash) = app.get_webview_window("splash") {
+            let _ = splash.hide();
         }
         if let Some(win) = app.get_webview_window("main") {
             let _ = win.eval("window.__HONGGUO_DESKTOP__?.bossPause();");
@@ -1052,6 +1105,21 @@ fn save_update_config(
     Ok(snap)
 }
 
+#[tauri::command]
+fn get_splash_info(state: tauri::State<'_, AppState>) -> SplashInfo {
+    state.splash_info()
+}
+
+#[tauri::command]
+fn main_window_ready(app: AppHandle) {
+    reveal_main_window_once(&app);
+}
+
+#[tauri::command]
+fn reveal_main_window(app: AppHandle) {
+    reveal_main_window_once(&app);
+}
+
 fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
     let show_item = MenuItem::with_id(app, "tray_show", "显示 / 隐藏窗口", true, None::<&str>)?;
     let pin_item = CheckMenuItem::with_id(app, "tray_pin", "窗口置顶", true, false, None::<&str>)?;
@@ -1144,6 +1212,14 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
             } = event
             {
                 let app = tray.app_handle();
+                let state = app.state::<AppState>();
+                if !state.main_revealed.load(Ordering::SeqCst) {
+                    if let Some(splash) = app.get_webview_window("splash") {
+                        let _ = splash.show();
+                        let _ = splash.set_focus();
+                        return;
+                    }
+                }
                 if let Some(win) = app.get_webview_window("main") {
                     if win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false) {
                         let _ = win.set_focus();
@@ -1355,22 +1431,101 @@ fn setup_global_shortcuts(app: &AppHandle) {
     });
 }
 
-fn create_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+fn create_splash_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let splash = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
+        .title("红果短剧")
+        .inner_size(SPLASH_WIDTH, SPLASH_HEIGHT)
+        .decorations(false)
+        .transparent(true)
+        .resizable(false)
+        .shadow(true)
+        .theme(Some(Theme::Dark))
+        .center()
+        .build()?;
+
+    let bounds = app.state::<AppState>().inner.lock().unwrap().normal_bounds.clone();
+    if let (Some(bx), Some(by)) = (bounds.x, bounds.y) {
+        if let Ok(monitors) = splash.available_monitors() {
+            if let Some(mon) = monitors.into_iter().find(|m| {
+                let mp = m.position();
+                let ms = m.size();
+                bx >= mp.x
+                    && bx < mp.x + ms.width as i32
+                    && by >= mp.y
+                    && by < mp.y + ms.height as i32
+            }) {
+                let scale = mon.scale_factor();
+                let mp = mon.position();
+                let ms = mon.size();
+                let main_w = (bounds.width * scale) as i32;
+                let main_h = (bounds.height * scale) as i32;
+                let splash_w = (SPLASH_WIDTH * scale) as i32;
+                let splash_h = (SPLASH_HEIGHT * scale) as i32;
+                let mut sx = bx + (main_w - splash_w) / 2;
+                let mut sy = by + (main_h - splash_h) / 2;
+                let max_x = mp.x + ms.width as i32 - splash_w;
+                let max_y = mp.y + ms.height as i32 - splash_h;
+                sx = sx.clamp(mp.x, max_x.max(mp.x));
+                sy = sy.clamp(mp.y, max_y.max(mp.y));
+                let _ = splash.set_position(PhysicalPosition::new(sx, sy));
+            }
+        }
+    }
+
+    let app_for_close = app.clone();
+    splash.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { .. } = event {
+            let state = app_for_close.state::<AppState>();
+            if !state.main_revealed.load(Ordering::SeqCst)
+                && !state.is_quitting.load(Ordering::SeqCst)
+            {
+                state.is_quitting.store(true, Ordering::SeqCst);
+                app_for_close.exit(0);
+            }
+        }
+    });
+
+    Ok(splash)
+}
+
+fn create_main_window(app: &AppHandle, start_visible: bool) -> tauri::Result<WebviewWindow> {
     let state = app.state::<AppState>();
     let bounds = state.inner.lock().unwrap().normal_bounds.clone();
     let home_url: Url = HOME_URL.parse().expect("valid home url");
 
     let app_for_nav = app.clone();
     let app_for_new = app.clone();
+    let app_for_load = app.clone();
 
     #[allow(unused_mut)]
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(home_url))
         .title("红果短剧")
         .inner_size(bounds.width, bounds.height)
         .min_inner_size(380.0, 600.0)
+        .visible(start_visible)
+        .background_color(Color(15, 15, 18, 255))
         .theme(Some(Theme::Dark))
         .additional_browser_args("--enable-features=PlatformHEVCDecoderSupport")
         .initialization_script(INJECT_SCRIPT)
+        .on_page_load(move |_window, payload| {
+            let state = app_for_load.state::<AppState>();
+            if state.main_revealed.load(Ordering::SeqCst) {
+                return;
+            }
+            match payload.event() {
+                PageLoadEvent::Started => {
+                    update_splash_stage(&app_for_load, "正在连接红果短剧...");
+                }
+                PageLoadEvent::Finished => {
+                    update_splash_stage(&app_for_load, "正在渲染页面内容...");
+                    let app_backup = app_for_load.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(1200)).await;
+                        reveal_main_window_once(&app_backup);
+                    });
+                }
+            }
+        })
         .on_navigation(move |url| {
             if is_allowed_in_app(url) {
                 true
@@ -1473,10 +1628,22 @@ pub fn run() {
             cancel_update_download,
             install_update,
             save_update_config,
+            get_splash_info,
+            main_window_ready,
+            reveal_main_window,
         ])
         .setup(|app| {
             let handle = app.handle();
             app.manage(AppState::load(handle));
+
+            // Show the local instant splash first so startup & post-update restart never show a black window.
+            let has_splash = create_splash_window(handle).is_ok();
+            if !has_splash {
+                app.state::<AppState>()
+                    .main_revealed
+                    .store(true, Ordering::SeqCst);
+            }
+
             let config_dir = handle.path().app_config_dir().ok();
             app.manage(HgEngine::start_with_config_dir(config_dir));
             let updater_state = UpdaterState::load(handle);
@@ -1489,9 +1656,17 @@ pub fn run() {
             setup_macos_menu(handle)?;
 
             setup_global_shortcuts(handle);
-            create_main_window(handle)?;
+            create_main_window(handle, !has_splash)?;
             start_mini_autohide_watcher(handle);
             updater::spawn_startup_auto_check(handle.clone(), updater_state);
+
+            if has_splash {
+                let app_safety = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(8)).await;
+                    reveal_main_window_once(&app_safety);
+                });
+            }
 
             Ok(())
         })
@@ -1506,6 +1681,14 @@ pub fn run() {
         } = event
         {
             if !has_visible_windows {
+                let state = app_handle.state::<AppState>();
+                if !state.main_revealed.load(Ordering::SeqCst) {
+                    if let Some(splash) = app_handle.get_webview_window("splash") {
+                        let _ = splash.show();
+                        let _ = splash.set_focus();
+                        return;
+                    }
+                }
                 show_and_focus_main(app_handle);
             }
         }

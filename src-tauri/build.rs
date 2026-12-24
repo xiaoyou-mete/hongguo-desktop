@@ -96,6 +96,9 @@ fn main() {
                 "cancel_update_download",
                 "install_update",
                 "save_update_config",
+                "get_splash_info",
+                "main_window_ready",
+                "reveal_main_window",
             ]),
         ),
     )

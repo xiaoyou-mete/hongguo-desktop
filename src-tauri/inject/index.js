@@ -74,6 +74,76 @@ function mountDesktopBridge() {
   };
 }
 
+let mainReadyNotified = false;
+
+function isPageVisuallyReady() {
+  if (!document.body) return false;
+  const textLen = (document.body.innerText || "").trim().length;
+  if (textLen >= 24) return true;
+  if (
+    document.querySelector(
+      "img, video, canvas, [class*='card'], [class*='player'], [class*='feed'], [class*='list']"
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function watchMainWindowReady() {
+  if (mainReadyNotified || window !== window.top) return;
+
+  let observer = null;
+  let pollTimer = null;
+  let fallbackTimer = null;
+
+  const notify = () => {
+    if (mainReadyNotified) return;
+    mainReadyNotified = true;
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (fallbackTimer) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
+    invoke("main_window_ready").catch(() => {});
+  };
+
+  const checkAndNotify = () => {
+    if (isPageVisuallyReady()) {
+      setTimeout(notify, 40);
+      return true;
+    }
+    return false;
+  };
+
+  const startWatching = () => {
+    if (checkAndNotify()) return;
+    if (document.body && typeof MutationObserver !== "undefined") {
+      observer = new MutationObserver(() => {
+        checkAndNotify();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+    // Avoid requestAnimationFrame here because macOS throttles rAF in hidden windows.
+    pollTimer = setInterval(checkAndNotify, 60);
+    fallbackTimer = setTimeout(notify, 1200);
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startWatching, { once: true });
+  } else {
+    startWatching();
+  }
+  window.addEventListener("load", () => setTimeout(notify, 60), { once: true });
+}
+
 function boot() {
   injectStyles();
   applyRootClasses();
@@ -99,6 +169,7 @@ function initInject() {
   injectStyles();
   applyRootClasses();
   bindKeyboardShortcuts();
+  watchMainWindowReady();
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot, { once: true });

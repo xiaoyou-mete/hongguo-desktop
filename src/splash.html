@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>红果短剧</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --accent: #ff3b5c;
+        --accent-2: #ff6b4a;
+        --surface: #131319;
+        --border: rgba(255, 255, 255, 0.12);
+        --text: #f8fafc;
+        --muted: #94a3b8;
+      }
+
+      * {
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+          "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+
+      .splash-root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 26px 28px 24px;
+        border-radius: 18px;
+        background:
+          radial-gradient(
+            180px 120px at 50% 18%,
+            rgba(255, 59, 92, 0.2),
+            transparent 72%
+          ),
+          linear-gradient(160deg, #17171f 0%, #101016 100%);
+        border: 1px solid var(--border);
+        color: var(--text);
+        overflow: hidden;
+        cursor: default;
+        opacity: 1;
+        transform: scale(1);
+        transition: opacity 0.14s ease, transform 0.14s ease;
+      }
+
+      .splash-root.is-leaving {
+        opacity: 0;
+        transform: scale(0.97);
+      }
+
+      .emblem-wrap {
+        position: relative;
+        width: 68px;
+        height: 68px;
+        display: grid;
+        place-items: center;
+        margin-bottom: 16px;
+      }
+
+      .emblem-halo {
+        position: absolute;
+        inset: -6px;
+        border-radius: 22px;
+        background: radial-gradient(
+          circle,
+          rgba(255, 59, 92, 0.42) 0%,
+          rgba(255, 107, 74, 0.08) 55%,
+          transparent 75%
+        );
+        animation: hg-pulse 2s ease-in-out infinite;
+        pointer-events: none;
+      }
+
+      .emblem-ring {
+        position: absolute;
+        inset: -3px;
+        border-radius: 20px;
+        padding: 2px;
+        background: conic-gradient(
+          from 0deg,
+          rgba(255, 59, 92, 0.95),
+          rgba(255, 107, 74, 0.35) 35%,
+          rgba(255, 255, 255, 0.06) 65%,
+          rgba(255, 59, 92, 0.95)
+        );
+        -webkit-mask:
+          linear-gradient(#fff 0 0) content-box,
+          linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask-composite: exclude;
+        animation: hg-spin 1.8s linear infinite;
+        pointer-events: none;
+      }
+
+      .emblem-badge {
+        position: relative;
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+        box-shadow:
+          0 10px 26px rgba(255, 59, 92, 0.38),
+          inset 0 1px 0 rgba(255, 255, 255, 0.32);
+        display: grid;
+        place-items: center;
+      }
+
+      .emblem-badge svg {
+        width: 24px;
+        height: 24px;
+        fill: #fff;
+        transform: translateX(1.5px);
+        filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.25));
+      }
+
+      .title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+
+      .app-name {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+        color: #fff;
+      }
+
+      .ver-pill {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #cbd5e1;
+        font-size: 11px;
+        line-height: 1;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .ver-pill.is-updated {
+        background: rgba(34, 197, 94, 0.16);
+        border-color: rgba(34, 197, 94, 0.38);
+        color: #86efac;
+      }
+
+      .stage-text {
+        margin: 0;
+        min-height: 18px;
+        font-size: 12.5px;
+        color: var(--muted);
+        text-align: center;
+        letter-spacing: 0.2px;
+        transition: opacity 0.15s ease;
+      }
+
+      .progress-track {
+        position: relative;
+        width: 220px;
+        height: 4px;
+        margin-top: 18px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.09);
+        overflow: hidden;
+      }
+
+      .progress-bar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 44%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--accent), var(--accent-2), #ff8fa3);
+        animation: hg-slide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+
+      .slow-actions {
+        margin-top: 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(4px);
+        transition: opacity 0.22s ease, transform 0.22s ease;
+      }
+
+      .slow-actions.show {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0);
+      }
+
+      .open-btn {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.08);
+        color: #e2e8f0;
+        height: 26px;
+        padding: 0 12px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+
+      .open-btn:hover {
+        background: rgba(255, 59, 92, 0.22);
+        border-color: rgba(255, 59, 92, 0.55);
+        color: #fff;
+      }
+
+      @keyframes hg-pulse {
+        0%,
+        100% {
+          opacity: 0.65;
+          transform: scale(0.96);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.06);
+        }
+      }
+
+      @keyframes hg-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @keyframes hg-slide {
+        0% {
+          transform: translateX(-110%);
+        }
+        55% {
+          transform: translateX(135%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="splash-root" id="splash-root" data-tauri-drag-region>
+      <div class="emblem-wrap" data-tauri-drag-region>
+        <div class="emblem-halo"></div>
+        <div class="emblem-ring"></div>
+        <div class="emblem-badge" data-tauri-drag-region>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 5.14v13.72a1.1 1.1 0 0 0 1.66.95l10.8-6.86a1.1 1.1 0 0 0 0-1.9L9.66 4.19A1.1 1.1 0 0 0 8 5.14z" />
+          </svg>
+        </div>
+      </div>
+
+      <div class="title-row" data-tauri-drag-region>
+        <h1 class="app-name" data-tauri-drag-region>红果短剧</h1>
+        <span class="ver-pill" id="ver-pill" style="display: none"></span>
+      </div>
+
+      <p class="stage-text" id="stage-text" data-tauri-drag-region>正在启动红果短剧...</p>
+
+      <div class="progress-track" data-tauri-drag-region>
+        <div class="progress-bar"></div>
+      </div>
+
+      <div class="slow-actions" id="slow-actions">
+        <button class="open-btn" id="open-main-btn" type="button">直接打开窗口</button>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const rootEl = document.getElementById("splash-root");
+        const verEl = document.getElementById("ver-pill");
+        const stageEl = document.getElementById("stage-text");
+        const slowEl = document.getElementById("slow-actions");
+        const openBtn = document.getElementById("open-main-btn");
+
+        function invoke(cmd, args) {
+          const fn = window.__TAURI__?.core?.invoke || window.__TAURI_INTERNALS__?.invoke;
+          if (typeof fn !== "function") return Promise.reject(new Error("IPC unavailable"));
+          return fn(cmd, args);
+        }
+
+        function setStage(text) {
+          if (text && stageEl) {
+            stageEl.textContent = text;
+          }
+        }
+
+        function finish() {
+          if (rootEl) rootEl.classList.add("is-leaving");
+        }
+
+        window.__HG_SPLASH__ = {
+          setStage,
+          finish,
+        };
+
+        rootEl?.addEventListener("mousedown", (e) => {
+          if (e.button !== 0 || e.target.closest("button")) return;
+          try {
+            window.__TAURI__?.window?.getCurrentWindow?.()?.startDragging?.();
+          } catch (_) {}
+        });
+
+        openBtn?.addEventListener("click", () => {
+          finish();
+          invoke("reveal_main_window").catch(() => {});
+        });
+
+        invoke("get_splash_info")
+          .then((info) => {
+            if (!info) return;
+            if (info.version && verEl) {
+              if (info.just_updated) {
+                verEl.textContent = info.from_version
+                  ? `已更新 v${info.version}`
+                  : `v${info.version}`;
+                verEl.classList.add("is-updated");
+              } else {
+                verEl.textContent = `v${info.version}`;
+              }
+              verEl.style.display = "inline-flex";
+            }
+            if (info.stage) {
+              setStage(info.stage);
+            }
+          })
+          .catch(() => {});
+
+        setTimeout(() => {
+          if (!rootEl?.classList.contains("is-leaving")) {
+            setStage("网络响应较慢，仍在努力连接...");
+            slowEl?.classList.add("show");
+          }
+        }, 4200);
+      })();
+    </script>
+  </body>
+</html>

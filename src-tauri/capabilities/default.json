@@ -44,6 +44,7 @@
     "allow-download-update",
     "allow-cancel-update-download",
     "allow-install-update",
-    "allow-save-update-config"
+    "allow-save-update-config",
+    "allow-main-window-ready"
   ]
 }

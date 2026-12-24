@@ -104,6 +104,14 @@ pub struct MiniProgressUpdate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SplashInfo {
+    pub version: String,
+    pub just_updated: bool,
+    pub from_version: Option<String>,
+    pub stage: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopStateSnapshot {
     pub always_on_top: bool,
     pub mini_mode: bool,
@@ -132,6 +140,8 @@ pub struct InnerState {
 pub struct AppState {
     pub inner: Mutex<InnerState>,
     pub is_quitting: AtomicBool,
+    pub main_revealed: AtomicBool,
+    pub splash_info: Mutex<SplashInfo>,
 }
 
 impl AppState {
@@ -141,6 +151,22 @@ impl AppState {
             .and_then(|raw| serde_json::from_str::<SavedBounds>(&raw).ok())
             .map(sanitize_bounds)
             .unwrap_or_default();
+
+        let version = crate::updater::CURRENT_VERSION.to_string();
+        let splash_info = match crate::updater::take_just_updated_marker(app) {
+            Some(marker) => SplashInfo {
+                stage: format!("更新完成，正在启动 v{version}..."),
+                version,
+                just_updated: true,
+                from_version: Some(marker.from_version),
+            },
+            None => SplashInfo {
+                version,
+                just_updated: false,
+                from_version: None,
+                stage: "正在启动红果短剧...".to_string(),
+            },
+        };
 
         Self {
             inner: Mutex::new(InnerState {
@@ -158,7 +184,24 @@ impl AppState {
                 normal_bounds,
             }),
             is_quitting: AtomicBool::new(false),
+            main_revealed: AtomicBool::new(false),
+            splash_info: Mutex::new(splash_info),
         }
+    }
+
+    pub fn splash_info(&self) -> SplashInfo {
+        self.splash_info.lock().unwrap().clone()
+    }
+
+    pub fn update_splash_stage(&self, stage: &str) -> String {
+        let mut info = self.splash_info.lock().unwrap();
+        let next = if info.just_updated {
+            format!("更新完成，{stage}")
+        } else {
+            stage.to_string()
+        };
+        info.stage = next.clone();
+        next
     }
 
     pub fn snapshot(&self) -> DesktopStateSnapshot {
