@@ -1,6 +1,8 @@
 // Platform-specific package installation (macOS bundle replacement / Windows installer) & marker.
 
-use super::config::{is_safe_filename, normalize_version, now_unix_secs};
+#[cfg(target_os = "macos")]
+use super::config::is_safe_filename;
+use super::config::{normalize_version, now_unix_secs};
 use super::download::compute_file_sha256;
 use super::{
     push_update_state, UpdateInfo, UpdaterState, CURRENT_VERSION, JUST_UPDATED_FILENAME,

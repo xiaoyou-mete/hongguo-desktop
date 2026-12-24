@@ -5,6 +5,7 @@ use crate::state::{
     AppState, DesktopStateSnapshot, MiniProgressUpdate, MiniSession, INVALID_COORD_SENTINEL,
     MINI_HEIGHT, MINI_LAND_HEIGHT, MINI_LAND_WIDTH, MINI_MIN_HEIGHT, MINI_MIN_WIDTH, MINI_WIDTH,
 };
+use crate::WEBVIEW_BROWSER_ARGS;
 use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, LogicalSize, Manager, PhysicalPosition, Theme, WebviewUrl, WebviewWindow,
@@ -272,7 +273,7 @@ pub(crate) fn apply_open_mini_player(
         .always_on_top(pin)
         .shadow(true)
         .theme(Some(Theme::Dark))
-        .additional_browser_args("--enable-features=PlatformHEVCDecoderSupport")
+        .additional_browser_args(WEBVIEW_BROWSER_ARGS)
         .build()
         .map_err(|e| format!("创建小窗失败: {e}"))?;
 

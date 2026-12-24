@@ -22,6 +22,9 @@ use updater::UpdaterState;
 pub(crate) const HOME_URL: &str = "https://hongguoduanju.com/";
 pub(crate) const SPLASH_WIDTH: f64 = 340.0;
 pub(crate) const SPLASH_HEIGHT: f64 = 248.0;
+// Windows WebView2 requires every window sharing the default user data folder
+// to be created with identical browser arguments (otherwise it fails with 0x8007139F).
+pub(crate) const WEBVIEW_BROWSER_ARGS: &str = "--enable-features=PlatformHEVCDecoderSupport";
 pub(crate) const INJECT_SCRIPT: &str = include_str!("generated/inject.bundle.js");
 #[cfg(target_os = "macos")]
 pub(crate) const MACOS_SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";

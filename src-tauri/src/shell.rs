@@ -5,7 +5,7 @@ use crate::mini_player::{
     capture_mini_bounds, capture_normal_bounds, save_all_window_state,
 };
 use crate::state::{AppState, DesktopStateSnapshot, MiniProgressUpdate};
-use crate::{HOME_URL, INJECT_SCRIPT, SPLASH_HEIGHT, SPLASH_WIDTH};
+use crate::{HOME_URL, INJECT_SCRIPT, SPLASH_HEIGHT, SPLASH_WIDTH, WEBVIEW_BROWSER_ARGS};
 #[cfg(target_os = "macos")]
 use crate::MACOS_SAFARI_UA;
 use std::sync::atomic::Ordering;
@@ -528,6 +528,7 @@ pub(crate) fn create_splash_window(app: &AppHandle) -> tauri::Result<WebviewWind
         .resizable(false)
         .shadow(true)
         .theme(Some(Theme::Dark))
+        .additional_browser_args(WEBVIEW_BROWSER_ARGS)
         .center()
         .build()?;
 
@@ -593,7 +594,7 @@ pub(crate) fn create_main_window(app: &AppHandle, start_visible: bool) -> tauri:
         .visible(start_visible)
         .background_color(Color(15, 15, 18, 255))
         .theme(Some(Theme::Dark))
-        .additional_browser_args("--enable-features=PlatformHEVCDecoderSupport")
+        .additional_browser_args(WEBVIEW_BROWSER_ARGS)
         .initialization_script(INJECT_SCRIPT)
         .on_page_load(move |_window, payload| {
             let state = app_for_load.state::<AppState>();
