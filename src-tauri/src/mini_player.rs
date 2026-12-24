@@ -363,6 +363,24 @@ pub(crate) fn apply_open_mini_player(
                     }
                 }
             }
+            WindowEvent::Focused(false) => {
+                let st = app_ev.state::<AppState>();
+                if let Some(mw) = app_ev.get_webview_window("mini") {
+                    if mw.is_visible().unwrap_or(false) {
+                        let _ = capture_mini_bounds(&mw, &st);
+                        let rect = st.inner.lock().unwrap().mini_rect;
+                        let inside = match (rect, mw.cursor_position()) {
+                            (Some(r), Ok(cursor)) => {
+                                is_point_inside_rect(cursor.x as i32, cursor.y as i32, r, 0)
+                            }
+                            _ => false,
+                        };
+                        if !inside {
+                            let _ = mw.eval("window.__HG_MINI__?.setCursorInside(false);");
+                        }
+                    }
+                }
+            }
             _ => {}
         });
     }
@@ -690,17 +708,43 @@ pub(crate) fn apply_mini_hover_leave(app: &AppHandle) {
     }
 }
 
+pub(crate) fn is_point_inside_rect(
+    cx: i32,
+    cy: i32,
+    rect: (i32, i32, i32, i32),
+    pad: i32,
+) -> bool {
+    let (rx, ry, rw, rh) = rect;
+    cx >= rx - pad && cx <= rx + rw + pad && cy >= ry - pad && cy <= ry + rh + pad
+}
+
 pub(crate) fn start_mini_autohide_watcher(app: &AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || {
+        let mut last_hud_inside: Option<bool> = None;
+        let mut last_session_seq: u64 = 0;
+
         loop {
-            std::thread::sleep(Duration::from_millis(30));
+            let sleep_ms = {
+                let state = handle.state::<AppState>();
+                let guard = state.inner.lock().unwrap();
+                if !guard.mini_mode {
+                    200
+                } else if guard.mini_autohide {
+                    30
+                } else {
+                    80
+                }
+            };
+            std::thread::sleep(Duration::from_millis(sleep_ms));
+
             let Some(win) = handle.get_webview_window("mini") else {
+                last_hud_inside = None;
                 continue;
             };
             let state = handle.state::<AppState>();
 
-            let (mini_mode, autohide, hidden_by_hover, saved_rect, grace_until) = {
+            let (mini_mode, autohide, hidden_by_hover, saved_rect, grace_until, session_seq) = {
                 let guard = state.inner.lock().unwrap();
                 (
                     guard.mini_mode,
@@ -708,23 +752,32 @@ pub(crate) fn start_mini_autohide_watcher(app: &AppHandle) {
                     guard.mini_hidden_by_hover,
                     guard.mini_rect,
                     guard.mini_grace_until,
+                    guard.mini_session_seq,
                 )
             };
 
-            if !mini_mode || !autohide {
-                if hidden_by_hover {
-                    {
-                        let mut guard = state.inner.lock().unwrap();
-                        guard.mini_hidden_by_hover = false;
-                    }
-                    let _ = win.show();
-                    let _ = win.eval("window.__HG_MINI__?.onHoverShow();");
-                }
+            if !mini_mode {
+                last_hud_inside = None;
                 continue;
             }
 
+            if session_seq != last_session_seq {
+                last_session_seq = session_seq;
+                last_hud_inside = None;
+            }
+
+            if !autohide && hidden_by_hover {
+                {
+                    let mut guard = state.inner.lock().unwrap();
+                    guard.mini_hidden_by_hover = false;
+                }
+                let _ = win.show();
+                let _ = win.eval("window.__HG_MINI__?.onHoverShow();");
+            }
+
             let visible = win.is_visible().unwrap_or(false);
-            if !visible && !hidden_by_hover {
+            if !visible && !(autohide && hidden_by_hover) {
+                last_hud_inside = None;
                 continue;
             }
 
@@ -738,17 +791,29 @@ pub(crate) fn start_mini_autohide_watcher(app: &AppHandle) {
                 saved_rect
             };
 
-            let (Some((rx, ry, rw, rh)), Ok(cursor)) = (rect, win.cursor_position()) else {
+            let (Some(rect), Ok(cursor)) = (rect, win.cursor_position()) else {
                 continue;
             };
 
-            let pad = (2.0 * scale) as i32;
             let cx = cursor.x as i32;
             let cy = cursor.y as i32;
-            let inside = cx >= rx - pad
-                && cx <= rx + rw + pad
-                && cy >= ry - pad
-                && cy <= ry + rh + pad;
+
+            // Sync native cursor presence to mini-player HUD (fixes lost WKWebView pointerleave on macOS)
+            if visible {
+                let hud_inside = is_point_inside_rect(cx, cy, rect, 0);
+                if last_hud_inside != Some(hud_inside) {
+                    last_hud_inside = Some(hud_inside);
+                    let flag = if hud_inside { "true" } else { "false" };
+                    let _ = win.eval(format!("window.__HG_MINI__?.setCursorInside({flag});"));
+                }
+            }
+
+            if !autohide {
+                continue;
+            }
+
+            let pad = (2.0 * scale) as i32;
+            let inside = is_point_inside_rect(cx, cy, rect, pad);
 
             if inside {
                 if grace_until.is_some() {
@@ -777,6 +842,7 @@ pub(crate) fn start_mini_autohide_watcher(app: &AppHandle) {
                         continue;
                     }
                 }
+                last_hud_inside = Some(false);
                 let _ = win.eval("window.__HG_MINI__?.onHoverHide();");
                 let _ = win.hide();
             }
@@ -789,6 +855,7 @@ pub(crate) fn start_mini_autohide_watcher(app: &AppHandle) {
 mod tests {
     use super::{
         compute_anchored_mini_position, compute_clamped_mini_position, compute_fitted_mini_size,
+        is_point_inside_rect,
     };
 
     #[test]
@@ -890,5 +957,16 @@ mod tests {
             compute_anchored_mini_position(40, 560, 270, 480, 480, 360, mon),
             (40, 680)
         );
+    }
+
+    #[test]
+    fn checks_cursor_hit_testing_with_and_without_padding() {
+        let rect = (100, 200, 270, 480);
+        assert!(is_point_inside_rect(100, 200, rect, 0));
+        assert!(is_point_inside_rect(370, 680, rect, 0));
+        assert!(!is_point_inside_rect(99, 200, rect, 0));
+        assert!(!is_point_inside_rect(371, 680, rect, 0));
+        assert!(is_point_inside_rect(98, 200, rect, 2));
+        assert!(!is_point_inside_rect(97, 200, rect, 2));
     }
 }

@@ -1016,12 +1016,24 @@
           drawerOpen: false,
           menuOpen: false,
           pausedByHover: false,
+          cursorInside: false,
+          hoveringControls: false,
+          initialHudPending: true,
+          initialHudUntil: 0,
+          isSeeking: false,
+          draggingVol: false,
           requestSeq: 0,
           lastProgressSentAt: 0,
         };
 
+        const HUD_INITIAL_HIDE_MS = 1500;
+        const HUD_IDLE_HIDE_MS = 2200;
+        const HUD_LEAVE_HIDE_MS = 180;
+
         const appEl = document.getElementById("app");
         const stageEl = document.getElementById("stage");
+        const hudTopEl = document.querySelector(".hud-top");
+        const hudBottomEl = document.querySelector(".hud-bottom");
         const videoA = document.getElementById("video");
         const videoB = document.getElementById("video-standby");
         let video = videoA;
@@ -1095,13 +1107,89 @@
         }
 
         let hudTimer = null;
-        function showHud(autoHideDelay = 2200) {
-          appEl.classList.add("hud-visible");
+
+        function isHudPinnedOpen() {
+          return (
+            video.paused ||
+            state.drawerOpen ||
+            state.menuOpen ||
+            state.isSeeking ||
+            state.draggingVol
+          );
+        }
+
+        function scheduleHudHide(delayMs) {
           clearTimeout(hudTimer);
-          if (!video.paused && !state.drawerOpen && !state.menuOpen) {
-            hudTimer = setTimeout(() => {
-              appEl.classList.remove("hud-visible");
-            }, autoHideDelay);
+          if (isHudPinnedOpen()) return;
+          if (state.cursorInside && state.hoveringControls) return;
+          hudTimer = setTimeout(() => {
+            hudTimer = null;
+            if (isHudPinnedOpen()) return;
+            if (state.cursorInside && state.hoveringControls) return;
+            appEl.classList.remove("hud-visible");
+          }, Math.max(0, delayMs));
+        }
+
+        function showHud(autoHideDelay = HUD_IDLE_HIDE_MS) {
+          appEl.classList.add("hud-visible");
+          scheduleHudHide(autoHideDelay);
+        }
+
+        function hideHudSoon(delayMs = HUD_LEAVE_HIDE_MS) {
+          if (isHudPinnedOpen()) {
+            clearTimeout(hudTimer);
+            return;
+          }
+          if (!appEl.classList.contains("hud-visible")) {
+            clearTimeout(hudTimer);
+            return;
+          }
+          if (state.initialHudPending) return;
+          const remainingInitial = state.initialHudUntil - Date.now();
+          const effectiveDelay = remainingInitial > delayMs ? remainingInitial : delayMs;
+          scheduleHudHide(effectiveDelay);
+        }
+
+        function syncHudAfterInteraction() {
+          if (state.cursorInside) {
+            showHud();
+          } else {
+            hideHudSoon();
+          }
+        }
+
+        function setCursorInside(inside) {
+          const next = !!inside;
+          const changed = state.cursorInside !== next;
+          state.cursorInside = next;
+          if (next) {
+            state.initialHudPending = false;
+            state.initialHudUntil = 0;
+            if (changed || !appEl.classList.contains("hud-visible")) {
+              showHud();
+            }
+          } else {
+            state.hoveringControls = false;
+            orientWrap.classList.remove("open");
+            hideHudSoon();
+          }
+        }
+
+        function onPlaybackStarted() {
+          if (state.initialHudPending) {
+            state.initialHudPending = false;
+            if (!state.cursorInside) {
+              state.initialHudUntil = Date.now() + HUD_INITIAL_HIDE_MS;
+              showHud(HUD_INITIAL_HIDE_MS);
+              return;
+            }
+          }
+          if (state.cursorInside) {
+            if (appEl.classList.contains("hud-visible")) {
+              scheduleHudHide(HUD_IDLE_HIDE_MS);
+            }
+          } else {
+            hideHudSoon();
           }
         }
 
@@ -1372,7 +1460,7 @@
           qMenu.classList.toggle("open", state.menuOpen);
           syncButtons();
           if (state.menuOpen) clearTimeout(hudTimer);
-          else showHud();
+          else syncHudAfterInteraction();
         }
 
         function renderDrawer() {
@@ -1412,7 +1500,7 @@
             highlightDrawer();
             clearTimeout(hudTimer);
           } else {
-            showHud();
+            syncHudAfterInteraction();
           }
         }
 
@@ -1856,7 +1944,7 @@
           const dur = v.duration || 0;
           timeCurEl.textContent = fmtTime(cur);
           timeDurEl.textContent = fmtTime(dur);
-          if (!isSeeking) {
+          if (!state.isSeeking) {
             const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
             seekFill.style.width = `${pct}%`;
             seekThumb.style.left = `${pct}%`;
@@ -2297,6 +2385,9 @@
           cancelMiniTransition();
           clearStandbyPreload({ unload: true });
           resetMiniVideoEl(video);
+          state.initialHudPending = true;
+          state.initialHudUntil = 0;
+          appEl.classList.add("hud-visible");
           const prevSeriesId = state.seriesId;
           state.sessionId = Number(session.session_id) || state.sessionId;
           state.seriesId = String(session.series_id);
@@ -2392,7 +2483,7 @@
             video.pause();
             flashPulse(SVG.pause);
           }
-          showHud();
+          syncHudAfterInteraction();
         }
 
         function stepSpeed(delta) {
@@ -2415,9 +2506,11 @@
             if (el !== video) return;
             syncButtons();
             syncMiniMediaPlaybackState(el);
+            onPlaybackStarted();
           });
           el.addEventListener("pause", () => {
             if (el !== video) return;
+            clearTimeout(hudTimer);
             syncButtons();
             syncMiniMediaPlaybackState(el);
             syncProgress(true);
@@ -2430,6 +2523,7 @@
             scheduleBlackBarDetection();
             syncMiniMediaPlaybackState(el);
             syncProgress(true);
+            onPlaybackStarted();
             scheduleMiniPreload(1800);
           });
           el.addEventListener("loadeddata", () => {
@@ -2488,7 +2582,15 @@
         bindMiniVideoEvents(videoB);
 
         // Seek bar hover timestamp + interaction
-        let isSeeking = false;
+        function isPointerWithinWindow(e) {
+          return (
+            e.clientX >= 0 &&
+            e.clientY >= 0 &&
+            e.clientX <= window.innerWidth &&
+            e.clientY <= window.innerHeight
+          );
+        }
+
         function updateSeekTip(clientX) {
           if (!seekTip || !Number.isFinite(video.duration) || video.duration <= 0) {
             if (seekTip) seekTip.classList.remove("ready");
@@ -2514,25 +2616,32 @@
         }
         seekTrack.addEventListener("pointerdown", (e) => {
           e.stopPropagation();
-          isSeeking = true;
+          state.isSeeking = true;
+          clearTimeout(hudTimer);
           seekTrack.classList.add("dragging");
           seekTrack.setPointerCapture(e.pointerId);
           seekFromClientX(e.clientX);
         });
         seekTrack.addEventListener("pointermove", (e) => {
           updateSeekTip(e.clientX);
-          if (!isSeeking) return;
+          if (!state.isSeeking) return;
           seekFromClientX(e.clientX);
         });
-        seekTrack.addEventListener("pointerup", (e) => {
-          if (!isSeeking) return;
-          isSeeking = false;
+        const finishSeekDrag = (e) => {
+          if (!state.isSeeking) return;
+          state.isSeeking = false;
           seekTrack.classList.remove("dragging");
           try {
             seekTrack.releasePointerCapture(e.pointerId);
           } catch (_) {}
-          showHud();
-        });
+          if (!isPointerWithinWindow(e)) {
+            setCursorInside(false);
+          } else {
+            syncHudAfterInteraction();
+          }
+        };
+        seekTrack.addEventListener("pointerup", finishSeekDrag);
+        seekTrack.addEventListener("pointercancel", finishSeekDrag);
 
         function startWindowDrag() {
           try {
@@ -2583,13 +2692,40 @@
           startWindowDrag();
         });
 
-        // Hover show/hide HUD + 0-delay pause & hide on mouse leave
-        appEl.addEventListener("pointerenter", () => showHud());
-        appEl.addEventListener("pointermove", () => showHud());
-        appEl.addEventListener("pointerleave", () => {
-          if (!video.paused && !state.drawerOpen && !state.menuOpen) {
+        // Keep HUD open while hovering interactive controls; hide promptly when cursor leaves mini window
+        for (const ctrlEl of [hudTopEl, hudBottomEl, centerPlayBtn]) {
+          ctrlEl.addEventListener("pointerenter", () => {
+            state.hoveringControls = true;
+            setCursorInside(true);
             clearTimeout(hudTimer);
-            hudTimer = setTimeout(() => appEl.classList.remove("hud-visible"), 300);
+          });
+          ctrlEl.addEventListener("pointerleave", () => {
+            state.hoveringControls = false;
+            if (state.cursorInside) {
+              scheduleHudHide(HUD_IDLE_HIDE_MS);
+            }
+          });
+        }
+
+        // Hover show/hide HUD + 0-delay pause & hide on mouse leave
+        appEl.addEventListener("pointerenter", () => setCursorInside(true));
+        appEl.addEventListener("pointermove", (e) => {
+          if (state.isSeeking || state.draggingVol || !isPointerWithinWindow(e)) return;
+          state.cursorInside = true;
+          state.initialHudPending = false;
+          state.initialHudUntil = 0;
+          showHud();
+        });
+        appEl.addEventListener("pointerleave", () => {
+          if (state.isSeeking || state.draggingVol) return;
+          setCursorInside(false);
+        });
+        window.addEventListener("blur", () => {
+          state.hoveringControls = false;
+          orientWrap.classList.remove("open");
+          if (state.menuOpen) toggleQualityMenu(false);
+          if (!state.cursorInside) {
+            hideHudSoon();
           }
         });
         document.documentElement.addEventListener("mouseleave", () => {
@@ -2668,7 +2804,6 @@
           showToast(video.muted ? "已静音" : `已开启声音 (${Math.round(video.volume * 100)}%)`);
         });
 
-        let draggingVol = false;
         function updateVolFromClientY(clientY) {
           const rect = volTrack.getBoundingClientRect();
           const ratio = 1 - (clientY - rect.top) / Math.max(1, rect.height);
@@ -2676,24 +2811,31 @@
         }
         volTrack.addEventListener("pointerdown", (e) => {
           e.stopPropagation();
-          draggingVol = true;
+          state.draggingVol = true;
+          clearTimeout(hudTimer);
           volWrap.classList.add("dragging");
           volTrack.setPointerCapture(e.pointerId);
           updateVolFromClientY(e.clientY);
         });
         volTrack.addEventListener("pointermove", (e) => {
-          if (!draggingVol) return;
+          if (!state.draggingVol) return;
           updateVolFromClientY(e.clientY);
         });
-        volTrack.addEventListener("pointerup", (e) => {
-          if (!draggingVol) return;
-          draggingVol = false;
+        const finishVolDrag = (e) => {
+          if (!state.draggingVol) return;
+          state.draggingVol = false;
           volWrap.classList.remove("dragging");
           try {
             volTrack.releasePointerCapture(e.pointerId);
           } catch (_) {}
-          showHud();
-        });
+          if (!isPointerWithinWindow(e)) {
+            setCursorInside(false);
+          } else {
+            syncHudAfterInteraction();
+          }
+        };
+        volTrack.addEventListener("pointerup", finishVolDrag);
+        volTrack.addEventListener("pointercancel", finishVolDrag);
 
         // Wheel over vertical volume bar (or mute icon) adjusts volume without switching episodes
         volWrap.addEventListener(
@@ -2818,7 +2960,10 @@
         window.__HG_MINI__ = {
           syncState: syncNativeState,
           loadSession,
+          setCursorInside,
           onHoverHide() {
+            state.cursorInside = false;
+            state.hoveringControls = false;
             if (!video.paused) {
               state.pausedByHover = true;
               video.pause();
@@ -2831,7 +2976,7 @@
               state.pausedByHover = false;
               video.play().catch(() => {});
             }
-            showHud();
+            syncHudAfterInteraction();
             syncButtons();
           },
           bossPause() {
@@ -2861,7 +3006,6 @@
           } catch (err) {
             setStatus(true, `初始化失败：${err?.message || err}`, false);
           }
-          showHud(2800);
         })();
       })();
     </script>
