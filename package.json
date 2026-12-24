@@ -1,6 +1,6 @@
 {
   "name": "hongguo-desktop",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "红果短剧跨平台桌面客户端（基于 Tauri 2.0，支持 macOS 与 Windows）",
   "scripts": {
