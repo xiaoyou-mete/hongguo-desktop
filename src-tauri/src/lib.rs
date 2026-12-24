@@ -12,8 +12,9 @@ use hg::{
     BridgeStatus, HgEngine, ResolvedStream,
 };
 use state::{
-    AppState, DesktopStateSnapshot, MiniProgressUpdate, MiniSession, SplashInfo, MINI_HEIGHT,
-    MINI_LAND_HEIGHT, MINI_LAND_WIDTH, MINI_WIDTH,
+    AppState, DesktopStateSnapshot, MiniProgressUpdate, MiniSession, SplashInfo,
+    INVALID_COORD_SENTINEL, MINI_HEIGHT, MINI_LAND_HEIGHT, MINI_LAND_WIDTH, MINI_MIN_HEIGHT,
+    MINI_MIN_WIDTH, MINI_WIDTH,
 };
 use updater::{InstallResult, UpdateConfigPatch, UpdateSnapshot, UpdaterState};
 use std::sync::Arc;
@@ -193,9 +194,146 @@ pub(crate) fn capture_normal_bounds(win: &WebviewWindow, state: &AppState) {
         }
     }
     if let Ok(pos) = win.outer_position() {
-        guard.normal_bounds.x = Some(pos.x);
-        guard.normal_bounds.y = Some(pos.y);
+        if pos.x > INVALID_COORD_SENTINEL && pos.y > INVALID_COORD_SENTINEL {
+            guard.normal_bounds.x = Some(pos.x);
+            guard.normal_bounds.y = Some(pos.y);
+        }
     }
+}
+
+pub(crate) fn capture_mini_bounds(win: &WebviewWindow, state: &AppState) -> bool {
+    if !win.is_visible().unwrap_or(false)
+        || win.is_minimized().unwrap_or(false)
+        || win.is_fullscreen().unwrap_or(false)
+    {
+        return false;
+    }
+
+    let Ok(pos) = win.outer_position() else {
+        return false;
+    };
+    let Ok(outer_size) = win.outer_size() else {
+        return false;
+    };
+    if pos.x <= INVALID_COORD_SENTINEL
+        || pos.y <= INVALID_COORD_SENTINEL
+        || outer_size.width == 0
+        || outer_size.height == 0
+    {
+        return false;
+    }
+
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let logical_size = win.inner_size().ok().and_then(|size| {
+        let w = size.width as f64 / scale;
+        let h = size.height as f64 / scale;
+        if w.is_finite()
+            && h.is_finite()
+            && (MINI_MIN_WIDTH..=3840.0).contains(&w)
+            && (MINI_MIN_HEIGHT..=2160.0).contains(&h)
+        {
+            Some((w, h))
+        } else {
+            None
+        }
+    });
+
+    let mut guard = state.inner.lock().unwrap();
+    guard.mini_rect = Some((pos.x, pos.y, outer_size.width as i32, outer_size.height as i32));
+    let mut changed = guard.mini_bounds.x != Some(pos.x) || guard.mini_bounds.y != Some(pos.y);
+    guard.mini_bounds.x = Some(pos.x);
+    guard.mini_bounds.y = Some(pos.y);
+    if let Some((w, h)) = logical_size {
+        if guard.mini_bounds.width != Some(w) || guard.mini_bounds.height != Some(h) {
+            changed = true;
+            guard.mini_bounds.width = Some(w);
+            guard.mini_bounds.height = Some(h);
+        }
+    }
+    changed
+}
+
+pub(crate) fn save_all_window_state(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if let Some(win) = app.get_webview_window("main") {
+        capture_normal_bounds(&win, &state);
+    }
+    if let Some(mini_win) = app.get_webview_window("mini") {
+        capture_mini_bounds(&mini_win, &state);
+    }
+    state.save_state(app);
+}
+
+fn compute_clamped_mini_position(
+    saved_x: i32,
+    saved_y: i32,
+    target_w: f64,
+    target_h: f64,
+    monitors: &[(i32, i32, u32, u32, f64)],
+) -> Option<(i32, i32)> {
+    let mut best: Option<(i64, i32, i32, u32, u32, f64)> = None;
+    for &(mp_x, mp_y, mp_w, mp_h, scale) in monitors {
+        let win_w = (target_w * scale).round() as i32;
+        let win_h = (target_h * scale).round() as i32;
+        let inter_w = (saved_x + win_w).min(mp_x + mp_w as i32) - saved_x.max(mp_x);
+        let inter_h = (saved_y + win_h).min(mp_y + mp_h as i32) - saved_y.max(mp_y);
+        if inter_w > 0 && inter_h > 0 {
+            let area = (inter_w as i64) * (inter_h as i64);
+            if best.map(|(best_area, ..)| area > best_area).unwrap_or(true) {
+                best = Some((area, mp_x, mp_y, mp_w, mp_h, scale));
+            }
+        }
+    }
+
+    let (_, mp_x, mp_y, mp_w, mp_h, scale) = best?;
+    let win_w = (target_w * scale).round() as i32;
+    let win_h = (target_h * scale).round() as i32;
+    let max_x = (mp_x + mp_w as i32 - win_w).max(mp_x);
+    let max_y = (mp_y + mp_h as i32 - win_h).max(mp_y);
+    Some((saved_x.clamp(mp_x, max_x), saved_y.clamp(mp_y, max_y)))
+}
+
+fn resolve_mini_initial_position(
+    app: &AppHandle,
+    mini_win: &WebviewWindow,
+    target_w: f64,
+    target_h: f64,
+    saved_pos: Option<(i32, i32)>,
+) -> Option<PhysicalPosition<i32>> {
+    if let Some((sx, sy)) = saved_pos {
+        if let Ok(monitors) = mini_win.available_monitors() {
+            let rects: Vec<(i32, i32, u32, u32, f64)> = monitors
+                .into_iter()
+                .map(|m| {
+                    let p = m.position();
+                    let s = m.size();
+                    (p.x, p.y, s.width, s.height, m.scale_factor())
+                })
+                .collect();
+            if let Some((cx, cy)) =
+                compute_clamped_mini_position(sx, sy, target_w, target_h, &rects)
+            {
+                return Some(PhysicalPosition::new(cx, cy));
+            }
+        }
+    }
+
+    // Fallback: position neatly near the top-right corner of the main window's monitor
+    let monitor_opt = app
+        .get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| mini_win.primary_monitor().ok().flatten());
+    monitor_opt.map(|monitor| {
+        let scale = monitor.scale_factor();
+        let mp = monitor.position();
+        let ms = monitor.size();
+        let win_w = (target_w * scale) as i32;
+        let margin = (24.0 * scale) as i32;
+        let top_margin = (56.0 * scale) as i32;
+        let x = mp.x + ms.width as i32 - win_w - margin;
+        let y = mp.y + top_margin;
+        PhysicalPosition::new(x, y)
+    })
 }
 
 fn apply_toggle_always_on_top(app: &AppHandle) -> Result<DesktopStateSnapshot, String> {
@@ -230,7 +368,7 @@ fn apply_open_mini_player(
 ) -> Result<DesktopStateSnapshot, String> {
     let state = app.state::<AppState>();
 
-    let (pin, landscape) = {
+    let (pin, landscape, saved_mini_bounds) = {
         let mut guard = state.inner.lock().unwrap();
         guard.mini_session_seq += 1;
         session.session_id = guard.mini_session_seq;
@@ -252,7 +390,11 @@ fn apply_open_mini_player(
         }
         guard.mini_hidden_by_hover = false;
         guard.mini_grace_until = Some(Instant::now() + Duration::from_millis(1800));
-        (guard.mini_pin, guard.mini_landscape)
+        (
+            guard.mini_pin,
+            guard.mini_landscape,
+            guard.mini_bounds.clone(),
+        )
     };
 
     // Pause underlying main player so audio never doubles
@@ -268,19 +410,16 @@ fn apply_open_mini_player(
         if let Ok(payload) = serde_json::to_string(&session) {
             let _ = mini_win.eval(format!("window.__HG_MINI__?.loadSession({payload});"));
         }
-        if let (Ok(pos), Ok(size)) = (mini_win.outer_position(), mini_win.outer_size()) {
-            let mut guard = state.inner.lock().unwrap();
-            guard.mini_rect = Some((pos.x, pos.y, size.width as i32, size.height as i32));
-        }
+        capture_mini_bounds(&mini_win, &state);
         {
             let mut guard = state.inner.lock().unwrap();
             guard.mini_mode = true;
         }
     } else {
-        let (target_w, target_h) = if landscape {
-            (MINI_LAND_WIDTH, MINI_LAND_HEIGHT)
-        } else {
-            (MINI_WIDTH, MINI_HEIGHT)
+        let (target_w, target_h) = match (saved_mini_bounds.width, saved_mini_bounds.height) {
+            (Some(w), Some(h)) => (w, h),
+            _ if landscape => (MINI_LAND_WIDTH, MINI_LAND_HEIGHT),
+            _ => (MINI_WIDTH, MINI_HEIGHT),
         };
 
         let mini_win = WebviewWindowBuilder::new(
@@ -290,7 +429,8 @@ fn apply_open_mini_player(
         )
         .title("红果短剧 · 小窗播放")
         .inner_size(target_w, target_h)
-        .min_inner_size(200.0, 140.0)
+        .min_inner_size(MINI_MIN_WIDTH, MINI_MIN_HEIGHT)
+        .visible(false)
         .decorations(false)
         .transparent(true)
         .resizable(true)
@@ -301,27 +441,23 @@ fn apply_open_mini_player(
         .build()
         .map_err(|e| format!("创建小窗失败: {e}"))?;
 
-        // Position neatly near the top-right corner of the main window's monitor
-        let monitor_opt = app
-            .get_webview_window("main")
-            .and_then(|w| w.current_monitor().ok().flatten())
-            .or_else(|| mini_win.primary_monitor().ok().flatten());
-        if let Some(monitor) = monitor_opt {
-            let scale = monitor.scale_factor();
-            let mp = monitor.position();
-            let ms = monitor.size();
-            let win_w = (target_w * scale) as i32;
-            let margin = (24.0 * scale) as i32;
-            let top_margin = (56.0 * scale) as i32;
-            let x = mp.x + ms.width as i32 - win_w - margin;
-            let y = mp.y + top_margin;
-            let _ = mini_win.set_position(PhysicalPosition::new(x, y));
+        if let Some(pos) = resolve_mini_initial_position(
+            app,
+            &mini_win,
+            target_w,
+            target_h,
+            saved_mini_bounds.x.zip(saved_mini_bounds.y),
+        ) {
+            let _ = mini_win.set_position(pos);
+            let _ = mini_win.set_size(LogicalSize::new(target_w, target_h));
+            let _ = mini_win.set_position(pos);
         }
 
-        if let (Ok(pos), Ok(size)) = (mini_win.outer_position(), mini_win.outer_size()) {
-            let mut guard = state.inner.lock().unwrap();
-            guard.mini_rect = Some((pos.x, pos.y, size.width as i32, size.height as i32));
-        }
+        let _ = mini_win.set_always_on_top(pin);
+        let _ = mini_win.show();
+        let _ = mini_win.set_focus();
+
+        capture_mini_bounds(&mini_win, &state);
         {
             let mut guard = state.inner.lock().unwrap();
             guard.mini_mode = true;
@@ -329,7 +465,35 @@ fn apply_open_mini_player(
 
         let app_ev = app.clone();
         mini_win.on_window_event(move |event| match event {
-            WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
+            WindowEvent::CloseRequested { .. } => {
+                let st = app_ev.state::<AppState>();
+                if let Some(mw) = app_ev.get_webview_window("mini") {
+                    capture_mini_bounds(&mw, &st);
+                }
+                let (was_mini, last_prog) = {
+                    let mut guard = st.inner.lock().unwrap();
+                    let was = guard.mini_mode;
+                    let prog = guard.last_mini_progress.take();
+                    guard.mini_mode = false;
+                    guard.mini_hidden_by_hover = false;
+                    guard.mini_rect = None;
+                    guard.mini_grace_until = None;
+                    (was, prog)
+                };
+                st.save_state(&app_ev);
+                let snap = st.snapshot();
+                sync_frontend_state(&app_ev, &snap);
+                if was_mini {
+                    if let (Some(u), Some(main_win)) = (last_prog, app_ev.get_webview_window("main")) {
+                        if let Ok(payload) = serde_json::to_string(&u) {
+                            let _ = main_win.eval(format!(
+                                "window.__HONGGUO_DESKTOP__?.resumeFromMini({payload}, false);"
+                            ));
+                        }
+                    }
+                }
+            }
+            WindowEvent::Destroyed => {
                 let st = app_ev.state::<AppState>();
                 let (was_mini, last_prog) = {
                     let mut guard = st.inner.lock().unwrap();
@@ -341,6 +505,9 @@ fn apply_open_mini_player(
                     guard.mini_grace_until = None;
                     (was, prog)
                 };
+                if was_mini {
+                    st.save_state(&app_ev);
+                }
                 let snap = st.snapshot();
                 sync_frontend_state(&app_ev, &snap);
                 if was_mini {
@@ -356,12 +523,8 @@ fn apply_open_mini_player(
             WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
                 let st = app_ev.state::<AppState>();
                 if let Some(mw) = app_ev.get_webview_window("mini") {
-                    if mw.is_visible().unwrap_or(false) {
-                        if let (Ok(pos), Ok(size)) = (mw.outer_position(), mw.outer_size()) {
-                            let mut guard = st.inner.lock().unwrap();
-                            guard.mini_rect =
-                                Some((pos.x, pos.y, size.width as i32, size.height as i32));
-                        }
+                    if capture_mini_bounds(&mw, &st) {
+                        st.schedule_save_state(&app_ev);
                     }
                 }
             }
@@ -383,6 +546,9 @@ fn apply_close_mini_player(
         push_progress_to_main(app, u);
     }
     let state = app.state::<AppState>();
+    if let Some(mini_win) = app.get_webview_window("mini") {
+        capture_mini_bounds(&mini_win, &state);
+    }
     let effective_update = {
         let mut guard = state.inner.lock().unwrap();
         let stored = guard.last_mini_progress.take();
@@ -392,6 +558,7 @@ fn apply_close_mini_player(
         guard.mini_grace_until = None;
         update.or(stored)
     };
+    state.save_state(app);
     if let Some(mini_win) = app.get_webview_window("mini") {
         let _ = mini_win.destroy();
     }
@@ -440,6 +607,7 @@ fn apply_toggle_mini_pin(app: &AppHandle) -> Result<DesktopStateSnapshot, String
     if let Some(mini_win) = app.get_webview_window("mini") {
         let _ = mini_win.set_always_on_top(next_pin);
     }
+    state.save_state(app);
     let snap = state.snapshot();
     sync_frontend_state(app, &snap);
     Ok(snap)
@@ -485,15 +653,16 @@ fn apply_set_mini_orientation(
             let _ = win.set_position(PhysicalPosition::new(x, y));
         }
 
-        if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
+        let _ = win.show();
+        capture_mini_bounds(&win, &state);
+        {
             let mut guard = state.inner.lock().unwrap();
-            guard.mini_rect = Some((pos.x, pos.y, size.width as i32, size.height as i32));
             guard.mini_hidden_by_hover = false;
             guard.mini_grace_until = Some(Instant::now() + Duration::from_millis(1200));
         }
-        let _ = win.show();
     }
 
+    state.save_state(app);
     let snap = state.snapshot();
     sync_frontend_state(app, &snap);
     Ok(snap)
@@ -522,6 +691,7 @@ fn apply_toggle_mini_autohide(app: &AppHandle) -> Result<DesktopStateSnapshot, S
         }
     }
 
+    state.save_state(app);
     let snap = state.snapshot();
     sync_frontend_state(app, &snap);
     show_toast(
@@ -540,14 +710,12 @@ fn apply_mini_hover_leave(app: &AppHandle) {
         return;
     };
     let state = app.state::<AppState>();
+    capture_mini_bounds(&win, &state);
     let should_hide = {
         let mut guard = state.inner.lock().unwrap();
         if !guard.mini_mode || !guard.mini_autohide || guard.mini_hidden_by_hover {
             false
         } else {
-            if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
-                guard.mini_rect = Some((pos.x, pos.y, size.width as i32, size.height as i32));
-            }
             guard.mini_grace_until = None;
             guard.mini_hidden_by_hover = true;
             true
@@ -598,15 +766,10 @@ fn start_mini_autohide_watcher(app: &AppHandle) {
 
             let scale = win.scale_factor().unwrap_or(1.0);
             let rect = if visible {
-                match (win.outer_position(), win.outer_size()) {
-                    (Ok(pos), Ok(size)) => {
-                        let r = (pos.x, pos.y, size.width as i32, size.height as i32);
-                        let mut guard = state.inner.lock().unwrap();
-                        guard.mini_rect = Some(r);
-                        Some(r)
-                    }
-                    _ => saved_rect,
+                if capture_mini_bounds(&win, &state) {
+                    state.schedule_save_state(&handle);
                 }
+                state.inner.lock().unwrap().mini_rect.or(saved_rect)
             } else {
                 saved_rect
             };
@@ -685,6 +848,7 @@ fn apply_boss_toggle(app: &AppHandle) {
             let _ = win.hide();
         }
         if let Some(mini) = app.get_webview_window("mini") {
+            capture_mini_bounds(&mini, &state);
             let _ = mini.eval("window.__HG_MINI__?.bossPause();");
             let _ = mini.hide();
         }
@@ -1121,6 +1285,7 @@ fn reveal_main_window(app: AppHandle) {
 }
 
 fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
+    let initial_mini_autohide = app.state::<AppState>().inner.lock().unwrap().mini_autohide;
     let show_item = MenuItem::with_id(app, "tray_show", "显示 / 隐藏窗口", true, None::<&str>)?;
     let pin_item = CheckMenuItem::with_id(app, "tray_pin", "窗口置顶", true, false, None::<&str>)?;
     let mini_item =
@@ -1130,7 +1295,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
         "tray_mini_autohide",
         "小窗移开自动隐藏",
         true,
-        true,
+        initial_mini_autohide,
         None::<&str>,
     )?;
     let mute_item = MenuItem::with_id(app, "tray_pause", "暂停并静音", true, None::<&str>)?;
@@ -1194,11 +1359,8 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
                 }
             }
             "tray_quit" => {
+                save_all_window_state(app);
                 let state = app.state::<AppState>();
-                if let Some(win) = app.get_webview_window("main") {
-                    capture_normal_bounds(&win, &state);
-                    state.save_bounds(app);
-                }
                 state.is_quitting.store(true, Ordering::SeqCst);
                 app.exit(0);
             }
@@ -1349,11 +1511,8 @@ fn setup_macos_menu(app: &AppHandle) -> tauri::Result<()> {
             }
         }
         "menu_quit" => {
+            save_all_window_state(app);
             let state = app.state::<AppState>();
-            if let Some(win) = app.get_webview_window("main") {
-                capture_normal_bounds(&win, &state);
-                state.save_bounds(app);
-            }
             state.is_quitting.store(true, Ordering::SeqCst);
             app.exit(0);
         }
@@ -1569,7 +1728,7 @@ fn create_main_window(app: &AppHandle, start_visible: bool) -> tauri::Result<Web
                 api.prevent_close();
                 if let Some(win) = app_for_events.get_webview_window("main") {
                     capture_normal_bounds(&win, &state);
-                    state.save_bounds(&app_for_events);
+                    state.save_state(&app_for_events);
                     let _ = win.eval("window.__HONGGUO_DESKTOP__?.pauseVideo();");
                     let _ = win.hide();
                 }
@@ -1694,11 +1853,41 @@ pub fn run() {
         }
 
         if let RunEvent::ExitRequested { .. } = event {
-            let state = app_handle.state::<AppState>();
-            if let Some(win) = app_handle.get_webview_window("main") {
-                capture_normal_bounds(&win, &state);
-                state.save_bounds(app_handle);
-            }
+            save_all_window_state(app_handle);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_clamped_mini_position;
+
+    #[test]
+    fn restores_exact_position_on_primary_monitor() {
+        let monitors = vec![(0, 0, 2880, 1800, 2.0)];
+        let pos = compute_clamped_mini_position(400, 300, 270.0, 480.0, &monitors);
+        assert_eq!(pos, Some((400, 300)));
+    }
+
+    #[test]
+    fn restores_exact_position_on_secondary_negative_monitor() {
+        let monitors = vec![(0, 0, 2560, 1440, 2.0), (-1920, 0, 1920, 1080, 1.0)];
+        let pos = compute_clamped_mini_position(-1600, 120, 270.0, 480.0, &monitors);
+        assert_eq!(pos, Some((-1600, 120)));
+    }
+
+    #[test]
+    fn clamps_partially_offscreen_position_into_best_monitor() {
+        let monitors = vec![(0, 0, 1920, 1080, 1.0)];
+        // Window is 270x480; x=1800 puts right edge at 2070 -> clamped to 1920-270=1650
+        let pos = compute_clamped_mini_position(1800, 700, 270.0, 480.0, &monitors);
+        assert_eq!(pos, Some((1650, 600)));
+    }
+
+    #[test]
+    fn falls_back_when_saved_monitor_is_disconnected() {
+        let monitors = vec![(0, 0, 1920, 1080, 1.0)];
+        let pos = compute_clamped_mini_position(3200, 200, 270.0, 480.0, &monitors);
+        assert_eq!(pos, None);
+    }
 }

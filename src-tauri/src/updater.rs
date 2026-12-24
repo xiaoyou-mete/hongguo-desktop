@@ -1769,10 +1769,9 @@ pub async fn install_downloaded_update(
                 let app_exit = app.clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(60)).await;
+                    crate::save_all_window_state(&app_exit);
                     let state = app_exit.state::<AppState>();
                     if let Some(win) = app_exit.get_webview_window("main") {
-                        crate::capture_normal_bounds(&win, &state);
-                        state.save_bounds(&app_exit);
                         let _ = win.hide();
                     }
                     if let Some(mini) = app_exit.get_webview_window("mini") {

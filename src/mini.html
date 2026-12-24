@@ -957,6 +957,7 @@
           pin: true,
           autohide: true,
           landscape: false,
+          nativeSynced: false,
           orientMode: ORIENT_MODES.includes(localStorage.getItem(ORIENT_KEY))
             ? localStorage.getItem(ORIENT_KEY)
             : "auto",
@@ -1788,6 +1789,7 @@
           if (typeof snap.mini_pin === "boolean") state.pin = snap.mini_pin;
           if (typeof snap.mini_landscape === "boolean") state.landscape = snap.mini_landscape;
           if (typeof snap.mini_autohide === "boolean") state.autohide = snap.mini_autohide;
+          state.nativeSynced = true;
           syncButtons();
         }
 
@@ -1876,6 +1878,7 @@
           state.playbackRate = SPEEDS[nextIdx];
           video.playbackRate = state.playbackRate;
           syncButtons();
+          syncProgress(true);
           showToast(`倍速 ${state.playbackRate}x`);
         }
 
@@ -2048,7 +2051,7 @@
           }
         });
         document.documentElement.addEventListener("mouseleave", () => {
-          if (!state.autohide || state.drawerOpen || state.menuOpen) return;
+          if (!state.nativeSynced || !state.autohide || state.drawerOpen || state.menuOpen) return;
           window.__HG_MINI__.onHoverHide();
           invoke("mini_hover_leave").catch(() => {});
         });
@@ -2167,6 +2170,7 @@
         autonextBtn.addEventListener("click", () => {
           state.autoNext = !state.autoNext;
           syncButtons();
+          syncProgress(true);
           showToast(state.autoNext ? "已开启自动连播" : "已关闭自动连播");
         });
         qualityBtn.addEventListener("click", (e) => {
