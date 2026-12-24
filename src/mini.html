@@ -40,7 +40,16 @@
         background: #000;
         overflow: hidden;
         border-radius: 14px;
+      }
+
+      #app::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
         border: 1px solid rgba(255, 255, 255, 0.16);
+        pointer-events: none;
+        z-index: 60;
       }
 
       #stage {
@@ -117,7 +126,8 @@
         pointer-events: auto;
       }
 
-      #app.fit-cover .mini-video {
+      #app.fit-cover .mini-video,
+      #app.fit-snug .mini-video {
         object-fit: cover;
       }
 
@@ -549,6 +559,43 @@
         }
       }
 
+      /* Extra-narrow portrait adjustment (e.g. 9:18 ~ 9:20 auto-fitted width) */
+      @media (max-width: 260px) {
+        .hud-top {
+          padding: 6px 6px 18px;
+          gap: 3px;
+        }
+        .hud-bottom {
+          padding: 18px 6px 6px;
+          gap: 4px;
+        }
+        .ctrl-row {
+          gap: 4px;
+        }
+        .top-actions,
+        .ctrl-left,
+        .ctrl-right {
+          gap: 2px;
+        }
+        .icon-btn {
+          width: 20px;
+          height: 20px;
+        }
+        .icon-btn svg {
+          width: 11.5px;
+          height: 11.5px;
+        }
+        .pill-btn {
+          height: 20px;
+          padding: 0 4px;
+          font-size: 9.5px;
+        }
+        .time-label {
+          min-width: 26px;
+          font-size: 9.5px;
+        }
+      }
+
       /* Quality popup menu */
       .q-wrap {
         position: relative;
@@ -792,8 +839,8 @@
   <body>
     <div id="app" class="hud-visible">
       <div id="stage">
-        <video class="mini-video is-active" id="video" playsinline muted preload="auto" disablepictureinpicture></video>
-        <video class="mini-video" id="video-standby" playsinline muted preload="auto" disablepictureinpicture></video>
+        <video class="mini-video is-active" id="video" crossorigin="anonymous" playsinline muted preload="auto" disablepictureinpicture></video>
+        <video class="mini-video" id="video-standby" crossorigin="anonymous" playsinline muted preload="auto" disablepictureinpicture></video>
         <button id="center-play" type="button" title="播放 / 暂停 (Space)"></button>
         <div id="status">
           <div class="spinner" id="spinner"></div>
@@ -952,6 +999,8 @@
           preferredQuality: "auto",
           activeQuality: "",
           availableQualities: [],
+          streamWidth: 0,
+          streamHeight: 0,
           playbackRate: 1,
           autoNext: true,
           pin: true,
@@ -1104,13 +1153,20 @@
           volFill.style.height = `${pct}%`;
           volThumb.style.bottom = `${pct}%`;
 
-          const shownQ =
+          const fullQ =
             state.preferredQuality === "auto"
               ? state.activeQuality
                 ? `自动·${qualityLabel(state.activeQuality)}`
                 : "自动"
               : qualityLabel(state.activeQuality || state.preferredQuality);
-          qualityBtn.textContent = `${shownQ} ▾`;
+          const narrowQ =
+            window.innerWidth <= 260
+              ? state.activeQuality
+                ? qualityLabel(state.activeQuality)
+                : qualityLabel(state.preferredQuality)
+              : fullQ;
+          qualityBtn.textContent = window.innerWidth <= 260 ? narrowQ : `${narrowQ} ▾`;
+          qualityBtn.title = `切换清晰度（当前：${fullQ}）`;
 
           const ep = state.episodes[state.currentIndex];
           titleEl.textContent = state.seriesTitle || "红果短剧";
@@ -1195,19 +1251,287 @@
           }
         }
 
+        const cropState = {
+          seriesCache: new Map(),
+          active: { left: 0, right: 0, top: 0, bottom: 0 },
+          samples: [],
+          timers: [],
+          probeSeq: 0,
+          canvas: null,
+          ctx: null,
+        };
+
+        function clearCropTimers() {
+          while (cropState.timers.length) {
+            clearTimeout(cropState.timers.pop());
+          }
+        }
+
+        function hasActiveCrop(c = cropState.active) {
+          return c.left + c.right >= 0.008 || c.top + c.bottom >= 0.008;
+        }
+
+        function rawVideoAspect() {
+          const vw = video.videoWidth || state.streamWidth || 0;
+          const vh = video.videoHeight || state.streamHeight || 0;
+          if (!vw || !vh) return null;
+          const ratio = vw / vh;
+          return Number.isFinite(ratio) && ratio >= 0.33 && ratio <= 3.0 ? ratio : null;
+        }
+
+        function currentVideoAspect() {
+          const base = rawVideoAspect();
+          if (base === null) return null;
+          if (state.fitCover) return base;
+          const c = cropState.active;
+          const fw = Math.max(0.6, 1 - c.left - c.right);
+          const fh = Math.max(0.6, 1 - c.top - c.bottom);
+          const eff = base * (fw / fh);
+          return Number.isFinite(eff) && eff >= 0.33 && eff <= 3.0 ? eff : base;
+        }
+
+        function syncVideoFitStyle() {
+          const eff = currentVideoAspect();
+          const winW = Math.max(1, window.innerWidth);
+          const winH = Math.max(1, window.innerHeight);
+          const winRatio = winW / winH;
+          const c = cropState.active;
+          const cropped = !state.fitCover && hasActiveCrop(c);
+          const ratioClose = eff !== null && Math.abs(winRatio - eff) / eff <= 0.03;
+          const snug = !state.fitCover && ratioClose;
+          appEl.classList.toggle("fit-snug", snug);
+
+          const posX = c.left + c.right > 0.001 ? (c.left / (c.left + c.right)) * 100 : 50;
+          const posY = c.top + c.bottom > 0.001 ? (c.top / (c.top + c.bottom)) * 100 : 50;
+          const fw = Math.max(0.6, 1 - c.left - c.right);
+          const fh = Math.max(0.6, 1 - c.top - c.bottom);
+          const bothAxes = c.left + c.right >= 0.008 && c.top + c.bottom >= 0.008;
+          const extraScale = cropped && bothAxes ? Math.min(1.25, 1 / Math.max(fw, fh)) : 1;
+
+          for (const el of [videoA, videoB]) {
+            if (el === video && cropped && ratioClose) {
+              el.style.objectPosition = `${posX.toFixed(2)}% ${posY.toFixed(2)}%`;
+              el.style.transform =
+                extraScale > 1.003 ? `scale(${extraScale.toFixed(4)}) translateZ(0)` : "translateZ(0)";
+            } else {
+              el.style.objectPosition = "50% 50%";
+              el.style.transform = "translateZ(0)";
+            }
+          }
+        }
+
+        function setActiveCrop(insets) {
+          const prev = cropState.active;
+          const next = {
+            left: Math.max(0, Math.min(0.18, Number(insets?.left) || 0)),
+            right: Math.max(0, Math.min(0.18, Number(insets?.right) || 0)),
+            top: Math.max(0, Math.min(0.18, Number(insets?.top) || 0)),
+            bottom: Math.max(0, Math.min(0.18, Number(insets?.bottom) || 0)),
+          };
+          const changed =
+            Math.abs(prev.left - next.left) > 0.004 ||
+            Math.abs(prev.right - next.right) > 0.004 ||
+            Math.abs(prev.top - next.top) > 0.004 ||
+            Math.abs(prev.bottom - next.bottom) > 0.004;
+          cropState.active = next;
+          syncVideoFitStyle();
+          if (changed) {
+            lastFitKey = "";
+            applyOrientation();
+          }
+        }
+
+        function sampleVideoBlackBars(el) {
+          if (!el || el.readyState < 2 || !el.videoWidth || !el.videoHeight) return null;
+          const maxSide = 180;
+          const ratio = el.videoWidth / el.videoHeight;
+          const sw = ratio >= 1 ? maxSide : Math.max(48, Math.round(maxSide * ratio));
+          const sh = ratio >= 1 ? Math.max(48, Math.round(maxSide / ratio)) : maxSide;
+          if (!cropState.canvas) {
+            cropState.canvas = document.createElement("canvas");
+            cropState.ctx = cropState.canvas.getContext("2d", { willReadFrequently: true });
+          }
+          if (!cropState.ctx) return null;
+          if (cropState.canvas.width !== sw || cropState.canvas.height !== sh) {
+            cropState.canvas.width = sw;
+            cropState.canvas.height = sh;
+          }
+          let data;
+          try {
+            cropState.ctx.drawImage(el, 0, 0, sw, sh);
+            data = cropState.ctx.getImageData(0, 0, sw, sh).data;
+          } catch (_) {
+            return null;
+          }
+
+          // Skip black/fade-in frames by requiring visible brightness in the central region
+          const x0 = Math.floor(sw * 0.22);
+          const x1 = Math.ceil(sw * 0.78);
+          const y0 = Math.floor(sh * 0.22);
+          const y1 = Math.ceil(sh * 0.78);
+          let brightCount = 0;
+          let interiorCount = 0;
+          for (let y = y0; y < y1; y += 2) {
+            for (let x = x0; x < x1; x += 2) {
+              const i = (y * sw + x) * 4;
+              const maxCh = Math.max(data[i], data[i + 1], data[i + 2]);
+              if (maxCh > 28) brightCount++;
+              interiorCount++;
+            }
+          }
+          if (!interiorCount || brightCount / interiorCount < 0.2) return null;
+
+          const BLACK_MAX = 20;
+          const MAX_SCAN_FRAC = 0.16;
+          const isBlackCol = (x) => {
+            let dark = 0;
+            let total = 0;
+            for (let y = 2; y < sh - 2; y += 2) {
+              const i = (y * sw + x) * 4;
+              if (Math.max(data[i], data[i + 1], data[i + 2]) <= BLACK_MAX) dark++;
+              total++;
+            }
+            return total > 0 && dark / total >= 0.97;
+          };
+          const isBlackRow = (y) => {
+            let dark = 0;
+            let total = 0;
+            for (let x = 2; x < sw - 2; x += 2) {
+              const i = (y * sw + x) * 4;
+              if (Math.max(data[i], data[i + 1], data[i + 2]) <= BLACK_MAX) dark++;
+              total++;
+            }
+            return total > 0 && dark / total >= 0.97;
+          };
+
+          const maxScanX = Math.floor(sw * MAX_SCAN_FRAC);
+          const maxScanY = Math.floor(sh * MAX_SCAN_FRAC);
+          let leftPx = 0;
+          while (leftPx < maxScanX && isBlackCol(leftPx)) leftPx++;
+          let rightPx = 0;
+          while (rightPx < maxScanX && isBlackCol(sw - 1 - rightPx)) rightPx++;
+          let topPx = 0;
+          while (topPx < maxScanY && isBlackRow(topPx)) topPx++;
+          let bottomPx = 0;
+          while (bottomPx < maxScanY && isBlackRow(sh - 1 - bottomPx)) bottomPx++;
+
+          return {
+            left: leftPx / sw,
+            right: rightPx / sw,
+            top: topPx / sh,
+            bottom: bottomPx / sh,
+          };
+        }
+
+        function scheduleBlackBarDetection() {
+          clearCropTimers();
+          if (state.fitCover || !state.seriesId) return;
+          const sid = String(state.seriesId);
+          const probeSeq = ++cropState.probeSeq;
+          cropState.samples = [];
+
+          const cached = cropState.seriesCache.get(sid);
+          if (cached) {
+            setActiveCrop(cached);
+          }
+
+          const delays = [220, 900, 2000];
+          let lastSampleTime = -1;
+          for (const ms of delays) {
+            const t = setTimeout(() => {
+              if (probeSeq !== cropState.probeSeq || state.fitCover) return;
+              const curTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+              if (cropState.samples.length > 0 && Math.abs(curTime - lastSampleTime) < 0.15) return;
+              const sample = sampleVideoBlackBars(video);
+              if (!sample) return;
+              lastSampleTime = curTime;
+              cropState.samples.push(sample);
+
+              // Minimum across all non-dark samples avoids false crops on dark scenes
+              const minCrop = cropState.samples.reduce(
+                (acc, s) => ({
+                  left: Math.min(acc.left, s.left),
+                  right: Math.min(acc.right, s.right),
+                  top: Math.min(acc.top, s.top),
+                  bottom: Math.min(acc.bottom, s.bottom),
+                }),
+                { left: 1, right: 1, top: 1, bottom: 1 }
+              );
+
+              // Ignore sub-1% noise unless at least one edge has a visible bar
+              const clean = {
+                left: minCrop.left >= 0.008 ? minCrop.left : 0,
+                right: minCrop.right >= 0.008 ? minCrop.right : 0,
+                top: minCrop.top >= 0.008 ? minCrop.top : 0,
+                bottom: minCrop.bottom >= 0.008 ? minCrop.bottom : 0,
+              };
+
+              // If cached crop was wider than what's actually black now, relax immediately
+              if (cached && cropState.samples.length === 1) {
+                if (
+                  clean.left < cached.left - 0.005 ||
+                  clean.right < cached.right - 0.005 ||
+                  clean.top < cached.top - 0.005 ||
+                  clean.bottom < cached.bottom - 0.005
+                ) {
+                  cropState.seriesCache.set(sid, clean);
+                  setActiveCrop(clean);
+                }
+                return;
+              }
+
+              // Require at least 2 confirmed non-dark frames before applying a new crop
+              if (cropState.samples.length >= 2) {
+                cropState.seriesCache.set(sid, clean);
+                setActiveCrop(clean);
+              }
+            }, ms);
+            cropState.timers.push(t);
+          }
+        }
+
         function desiredLandscape() {
           if (state.orientMode === "portrait") return false;
           if (state.orientMode === "landscape") return true;
-          if (!video.videoWidth || !video.videoHeight) return null;
-          return video.videoWidth > video.videoHeight;
+          const ratio = currentVideoAspect();
+          if (ratio === null) return null;
+          return ratio > 1.0;
         }
 
+        function matchingAspectRatio(wantLandscape) {
+          const ratio = currentVideoAspect();
+          if (ratio === null) return null;
+          return (wantLandscape && ratio > 1.0) || (!wantLandscape && ratio <= 1.0) ? ratio : null;
+        }
+
+        function needsAspectFit(wantLandscape, fitRatio) {
+          if (fitRatio === null || state.fitCover) return false;
+          const contentW = Math.max(1, window.innerWidth);
+          const contentH = Math.max(1, window.innerHeight);
+          const expectedW = wantLandscape ? contentW : contentH * fitRatio;
+          const expectedH = wantLandscape ? contentW / fitRatio : contentH;
+          return Math.abs(contentW - expectedW) > 0.5 || Math.abs(contentH - expectedH) > 0.5;
+        }
+
+        let lastFitKey = "";
         function applyOrientation(force = false) {
+          syncVideoFitStyle();
           const want = desiredLandscape();
           if (want === null) return;
-          if (!force && want === !!state.landscape) return;
-          invoke("set_mini_orientation", { landscape: want })
-            .then((snap) => syncNativeState(snap))
+          const fitRatio = matchingAspectRatio(want);
+          const orientChanged = want !== !!state.landscape;
+          const aspectNeedsFit = needsAspectFit(want, fitRatio);
+          if (!force && !orientChanged && !aspectNeedsFit) return;
+
+          const key = `${want ? "L" : "P"}:${fitRatio ? fitRatio.toFixed(4) : "def"}:${window.innerWidth}x${window.innerHeight}`;
+          if (!force && key === lastFitKey) return;
+          lastFitKey = key;
+
+          invoke("set_mini_orientation", { landscape: want, aspectRatio: fitRatio })
+            .then((snap) => {
+              syncNativeState(snap);
+              syncVideoFitStyle();
+            })
             .catch(() => {});
         }
 
@@ -1216,6 +1540,7 @@
           state.orientMode = mode;
           localStorage.setItem(ORIENT_KEY, state.orientMode);
           orientWrap.classList.remove("open");
+          lastFitKey = "";
           syncButtons();
           showToast(
             state.orientMode === "auto"
@@ -1231,11 +1556,16 @@
         }
 
         function flipOrientation() {
-          state.orientMode = state.landscape ? "portrait" : "landscape";
+          const nextLandscape = !state.landscape;
+          state.orientMode = nextLandscape ? "landscape" : "portrait";
           localStorage.setItem(ORIENT_KEY, state.orientMode);
+          lastFitKey = "";
           syncButtons();
           showToast(`已切换为${ORIENT_LABELS[state.orientMode]}（悬浮可切回自动）`);
-          invoke("set_mini_orientation", { landscape: state.orientMode === "landscape" })
+          invoke("set_mini_orientation", {
+            landscape: nextLandscape,
+            aspectRatio: matchingAspectRatio(nextLandscape),
+          })
             .then((snap) => syncNativeState(snap))
             .catch(() => {});
         }
@@ -1592,6 +1922,8 @@
             state.availableQualities = Array.isArray(res?.available_qualities)
               ? res.available_qualities
               : [];
+            state.streamWidth = Number(res?.width) || 0;
+            state.streamHeight = Number(res?.height) || 0;
             syncButtons();
           };
 
@@ -1617,6 +1949,7 @@
             }
             const promoted = swapMiniVideos(desiredMuted, desiredVolume, state.playbackRate);
             applyOrientation();
+            scheduleBlackBarDetection();
             syncMiniSeekBar(promoted);
             if (autoPlay) {
               promoted.play().catch(() => syncButtons());
@@ -1798,8 +2131,21 @@
           cancelMiniTransition();
           clearStandbyPreload({ unload: true });
           resetMiniVideoEl(video);
+          const prevSeriesId = state.seriesId;
           state.sessionId = Number(session.session_id) || state.sessionId;
           state.seriesId = String(session.series_id);
+          if (prevSeriesId !== state.seriesId) {
+            clearCropTimers();
+            cropState.probeSeq += 1;
+            cropState.active = cropState.seriesCache.get(state.seriesId) || {
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 0,
+            };
+            lastFitKey = "";
+            syncVideoFitStyle();
+          }
           state.seriesTitle = session.series_title || "红果短剧";
           state.episodes = Array.isArray(session.episodes) ? session.episodes : [];
           state.currentIndex = Math.max(0, Number(session.current_index) || 0);
@@ -1897,8 +2243,14 @@
             if (el !== video) return;
             clearMiniStatusTimer();
             setStatus(false);
+            applyOrientation();
+            scheduleBlackBarDetection();
             syncProgress(true);
             scheduleMiniPreload(1800);
+          });
+          el.addEventListener("loadeddata", () => {
+            if (el !== video) return;
+            applyOrientation();
           });
           el.addEventListener("canplay", () => {
             if (el !== video) return;
@@ -1922,6 +2274,10 @@
           el.addEventListener("loadedmetadata", () => {
             if (el !== video) return;
             timeDurEl.textContent = fmtTime(el.duration);
+            applyOrientation();
+          });
+          el.addEventListener("resize", () => {
+            if (el !== video) return;
             applyOrientation();
           });
           el.addEventListener("error", () => {
@@ -2185,7 +2541,17 @@
           state.fitCover = !state.fitCover;
           localStorage.setItem(FIT_KEY, state.fitCover ? "cover" : "contain");
           syncButtons();
+          syncVideoFitStyle();
+          if (!state.fitCover) {
+            lastFitKey = "";
+            applyOrientation();
+            scheduleBlackBarDetection();
+          }
           showToast(state.fitCover ? "画面：铺满裁剪" : "画面：完整适应");
+        });
+        window.addEventListener("resize", () => {
+          syncButtons();
+          syncVideoFitStyle();
         });
         drawerBtn.addEventListener("click", () => toggleDrawer());
         drawerCloseBtn.addEventListener("click", () => toggleDrawer(false));

@@ -613,49 +613,178 @@ fn apply_toggle_mini_pin(app: &AppHandle) -> Result<DesktopStateSnapshot, String
     Ok(snap)
 }
 
-fn apply_set_mini_orientation(
-    app: &AppHandle,
+const MINI_CHROME_BORDER: f64 = 0.0;
+
+fn compute_fitted_mini_size(
     landscape: bool,
-) -> Result<DesktopStateSnapshot, String> {
-    let state = app.state::<AppState>();
+    aspect_ratio: Option<f64>,
+    cur_size: Option<(f64, f64)>,
+    was_landscape: bool,
+    max_logical: Option<(f64, f64)>,
+) -> (f64, f64) {
+    let valid_ratio = aspect_ratio.filter(|r| {
+        r.is_finite()
+            && (0.33..=3.0).contains(r)
+            && ((landscape && *r > 1.0) || (!landscape && *r <= 1.0))
+    });
 
-    {
-        let mut guard = state.inner.lock().unwrap();
-        guard.mini_landscape = landscape;
-    }
-
-    if let Some(win) = app.get_webview_window("mini") {
-        let (target_w, target_h) = if landscape {
+    let Some(ratio) = valid_ratio else {
+        return if landscape {
             (MINI_LAND_WIDTH, MINI_LAND_HEIGHT)
         } else {
             (MINI_WIDTH, MINI_HEIGHT)
         };
+    };
+
+    let (mut content_w, mut content_h) = if !landscape {
+        let ref_h = match cur_size {
+            Some((cw, ch)) if was_landscape => cw.max(ch),
+            Some((_, ch)) => ch,
+            None => MINI_HEIGHT,
+        }
+        .clamp(MINI_MIN_HEIGHT, 2160.0);
+        let mut ch = (ref_h - MINI_CHROME_BORDER).max(MINI_MIN_HEIGHT - MINI_CHROME_BORDER);
+        let mut cw = (ch * ratio).round();
+        if cw + MINI_CHROME_BORDER < MINI_MIN_WIDTH {
+            cw = MINI_MIN_WIDTH - MINI_CHROME_BORDER;
+            ch = (cw / ratio).round();
+        }
+        (cw, ch)
+    } else {
+        let ref_w = match cur_size {
+            Some((cw, ch)) if !was_landscape => cw.max(ch),
+            Some((cw, _)) => cw,
+            None => MINI_LAND_WIDTH,
+        }
+        .clamp(MINI_MIN_WIDTH, 3840.0);
+        let mut cw = (ref_w - MINI_CHROME_BORDER).max(MINI_MIN_WIDTH - MINI_CHROME_BORDER);
+        let mut ch = (cw / ratio).round();
+        if ch + MINI_CHROME_BORDER < MINI_MIN_HEIGHT {
+            ch = MINI_MIN_HEIGHT - MINI_CHROME_BORDER;
+            cw = (ch * ratio).round();
+        }
+        (cw, ch)
+    };
+
+    if let Some((max_w, max_h)) = max_logical {
+        let avail_w = (max_w - MINI_CHROME_BORDER).max(MINI_MIN_WIDTH - MINI_CHROME_BORDER);
+        let avail_h = (max_h - MINI_CHROME_BORDER).max(MINI_MIN_HEIGHT - MINI_CHROME_BORDER);
+        if content_w > avail_w || content_h > avail_h {
+            let scale = (avail_w / content_w).min(avail_h / content_h);
+            content_w = (content_w * scale).round();
+            content_h = (content_h * scale).round();
+        }
+    }
+
+    (
+        (content_w + MINI_CHROME_BORDER).max(MINI_MIN_WIDTH),
+        (content_h + MINI_CHROME_BORDER).max(MINI_MIN_HEIGHT),
+    )
+}
+
+fn compute_anchored_mini_position(
+    old_x: i32,
+    old_y: i32,
+    old_w: i32,
+    old_h: i32,
+    new_w: i32,
+    new_h: i32,
+    monitor: Option<(i32, i32, u32, u32)>,
+) -> (i32, i32) {
+    let Some((mp_x, mp_y, mp_w, mp_h)) = monitor else {
+        return (old_x + old_w - new_w, old_y);
+    };
+    let win_cx = old_x + old_w / 2;
+    let win_cy = old_y + old_h / 2;
+    let mon_cx = mp_x + (mp_w as i32) / 2;
+    let mon_cy = mp_y + (mp_h as i32) / 2;
+
+    let x = if win_cx >= mon_cx {
+        old_x + old_w - new_w
+    } else {
+        old_x
+    };
+    let y = if win_cy >= mon_cy {
+        old_y + old_h - new_h
+    } else {
+        old_y
+    };
+
+    let max_x = (mp_x + mp_w as i32 - new_w).max(mp_x);
+    let max_y = (mp_y + mp_h as i32 - new_h).max(mp_y);
+    (x.clamp(mp_x, max_x), y.clamp(mp_y, max_y))
+}
+
+fn apply_set_mini_orientation(
+    app: &AppHandle,
+    landscape: bool,
+    aspect_ratio: Option<f64>,
+) -> Result<DesktopStateSnapshot, String> {
+    let state = app.state::<AppState>();
+
+    let was_landscape = {
+        let mut guard = state.inner.lock().unwrap();
+        let prev = guard.mini_landscape;
+        guard.mini_landscape = landscape;
+        prev
+    };
+
+    if let Some(win) = app.get_webview_window("mini") {
         let scale = win.scale_factor().unwrap_or(1.0);
         let old_outer = (win.outer_position().ok(), win.outer_size().ok());
+        let cur_logical = win
+            .inner_size()
+            .ok()
+            .map(|s| (s.width as f64 / scale, s.height as f64 / scale));
+        let monitor_info = win.current_monitor().ok().flatten().map(|m| {
+            let mp = m.position();
+            let ms = m.size();
+            let m_scale = m.scale_factor();
+            (
+                (mp.x, mp.y, ms.width, ms.height),
+                (ms.width as f64 / m_scale * 0.9, ms.height as f64 / m_scale * 0.9),
+            )
+        });
+        let (monitor_rect, max_logical) = match monitor_info {
+            Some((r, m)) => (Some(r), Some(m)),
+            None => (None, None),
+        };
 
-        win.set_size(LogicalSize::new(target_w, target_h))
-            .map_err(|e| e.to_string())?;
+        let (target_w, target_h) = compute_fitted_mini_size(
+            landscape,
+            aspect_ratio,
+            cur_logical,
+            was_landscape,
+            max_logical,
+        );
 
-        // Keep the window's top-right corner anchored and clamped inside the current monitor.
-        if let (Some(pos), Some(size)) = old_outer {
-            let new_w = (target_w * scale) as i32;
-            let new_h = (target_h * scale) as i32;
-            let mut x = pos.x + size.width as i32 - new_w;
-            let mut y = pos.y;
-            if let Ok(Some(monitor)) = win.current_monitor() {
-                let mp = monitor.position();
-                let ms = monitor.size();
-                let max_x = mp.x + ms.width as i32 - new_w;
-                let max_y = mp.y + ms.height as i32 - new_h;
-                x = x.clamp(mp.x, max_x.max(mp.x));
-                y = y.clamp(mp.y, max_y.max(mp.y));
+        let already_matches = cur_logical
+            .map(|(cw, ch)| (cw - target_w).abs() <= 0.5 && (ch - target_h).abs() <= 0.5)
+            .unwrap_or(false);
+
+        if !already_matches {
+            win.set_size(LogicalSize::new(target_w, target_h))
+                .map_err(|e| e.to_string())?;
+
+            if let (Some(pos), Some(size)) = old_outer {
+                let new_w = (target_w * scale).round() as i32;
+                let new_h = (target_h * scale).round() as i32;
+                let (x, y) = compute_anchored_mini_position(
+                    pos.x,
+                    pos.y,
+                    size.width as i32,
+                    size.height as i32,
+                    new_w,
+                    new_h,
+                    monitor_rect,
+                );
+                let _ = win.set_position(PhysicalPosition::new(x, y));
             }
-            let _ = win.set_position(PhysicalPosition::new(x, y));
         }
 
         let _ = win.show();
         capture_mini_bounds(&win, &state);
-        {
+        if !already_matches || was_landscape != landscape {
             let mut guard = state.inner.lock().unwrap();
             guard.mini_hidden_by_hover = false;
             guard.mini_grace_until = Some(Instant::now() + Duration::from_millis(1200));
@@ -924,8 +1053,12 @@ fn sync_mini_progress(app: AppHandle, update: MiniProgressUpdate) {
 }
 
 #[tauri::command]
-async fn set_mini_orientation(app: AppHandle, landscape: bool) -> Result<DesktopStateSnapshot, String> {
-    apply_set_mini_orientation(&app, landscape)
+async fn set_mini_orientation(
+    app: AppHandle,
+    landscape: bool,
+    aspect_ratio: Option<f64>,
+) -> Result<DesktopStateSnapshot, String> {
+    apply_set_mini_orientation(&app, landscape, aspect_ratio)
 }
 
 #[tauri::command]
@@ -1860,7 +1993,9 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::compute_clamped_mini_position;
+    use super::{
+        compute_anchored_mini_position, compute_clamped_mini_position, compute_fitted_mini_size,
+    };
 
     #[test]
     fn restores_exact_position_on_primary_monitor() {
@@ -1889,5 +2024,77 @@ mod tests {
         let monitors = vec![(0, 0, 1920, 1080, 1.0)];
         let pos = compute_clamped_mini_position(3200, 200, 270.0, 480.0, &monitors);
         assert_eq!(pos, None);
+    }
+
+    #[test]
+    fn fits_tall_portrait_video_without_side_black_bars() {
+        // 9:18 (0.50) video in default 270x480 window -> 240x480
+        let (w, h) = compute_fitted_mini_size(
+            false,
+            Some(0.5),
+            Some((270.0, 480.0)),
+            false,
+            Some((1296.0, 810.0)),
+        );
+        assert_eq!((w, h), (240.0, 480.0));
+    }
+
+    #[test]
+    fn preserves_user_resized_height_when_fitting_portrait_aspect() {
+        // User resized height to 640, playing 9:18 video -> 320x640
+        let (w, h) = compute_fitted_mini_size(
+            false,
+            Some(0.5),
+            Some((360.0, 640.0)),
+            false,
+            Some((1296.0, 810.0)),
+        );
+        assert_eq!((w, h), (320.0, 640.0));
+    }
+
+    #[test]
+    fn fits_landscape_4_3_video_preserving_long_side() {
+        // Switching from 270x480 portrait to 4:3 landscape -> ref_w=480, content_h=360 -> 480x360
+        let (w, h) = compute_fitted_mini_size(
+            true,
+            Some(4.0 / 3.0),
+            Some((270.0, 480.0)),
+            false,
+            Some((1296.0, 810.0)),
+        );
+        assert_eq!((w, h), (480.0, 360.0));
+    }
+
+    #[test]
+    fn enforces_min_width_while_keeping_aspect_ratio() {
+        // Very narrow portrait at small height 300 -> width hits 200, height scales to 200/0.45=444
+        let (w, h) = compute_fitted_mini_size(
+            false,
+            Some(0.45),
+            Some((200.0, 300.0)),
+            false,
+            Some((1296.0, 810.0)),
+        );
+        assert_eq!((w, h), (200.0, 444.0));
+    }
+
+    #[test]
+    fn anchors_nearest_screen_corner_when_resizing() {
+        let mon = Some((0, 0, 1920, 1080));
+        // Right half -> right edge stays anchored (1600 + 270 - 241 = 1629)
+        assert_eq!(
+            compute_anchored_mini_position(1600, 60, 270, 480, 241, 480, mon),
+            (1629, 60)
+        );
+        // Left half -> left edge stays anchored
+        assert_eq!(
+            compute_anchored_mini_position(40, 60, 270, 480, 241, 480, mon),
+            (40, 60)
+        );
+        // Bottom-left -> bottom & left edges stay anchored (560 + 480 - 360 = 680)
+        assert_eq!(
+            compute_anchored_mini_position(40, 560, 270, 480, 480, 360, mon),
+            (40, 680)
+        );
     }
 }
