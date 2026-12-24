@@ -7,6 +7,7 @@ use crate::state::{
 };
 use crate::WEBVIEW_BROWSER_ARGS;
 use std::time::{Duration, Instant};
+use tauri::window::Color;
 use tauri::{
     AppHandle, LogicalSize, Manager, PhysicalPosition, Theme, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
@@ -269,9 +270,12 @@ pub(crate) fn apply_open_mini_player(
         .visible(false)
         .decorations(false)
         .transparent(true)
+        .background_color(Color(0, 0, 0, 0))
         .resizable(true)
         .always_on_top(pin)
-        .shadow(true)
+        // On Windows, native undecorated shadow forces a DWM 1px border & 8px frame
+        // that shows white corner artifacts outside the CSS border-radius.
+        .shadow(cfg!(not(target_os = "windows")))
         .theme(Some(Theme::Dark))
         .additional_browser_args(WEBVIEW_BROWSER_ARGS)
         .build()
