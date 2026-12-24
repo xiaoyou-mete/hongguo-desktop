@@ -68,12 +68,14 @@ fn sbox_bytes() -> &'static [u8] {
     SBOX.get_or_init(|| hex::decode(SBOX_HEX).expect("valid sbox hex"))
 }
 
-fn process_nonce() -> &'static str {
-    static NONCE: OnceLock<String> = OnceLock::new();
-    NONCE.get_or_init(|| {
+pub const DEFAULT_V5_FIELD21: i64 = 369;
+
+fn device_token() -> &'static str {
+    static TOKEN: OnceLock<String> = OnceLock::new();
+    TOKEN.get_or_init(|| {
         let mut bytes = [0u8; 18];
         rand::thread_rng().fill_bytes(&mut bytes);
-        URL_SAFE_NO_PAD.encode(bytes)
+        format!("A{}", URL_SAFE_NO_PAD.encode(bytes))
     })
 }
 
@@ -110,6 +112,7 @@ fn write_varint64(out: &mut Vec<u8>, mut n: u64) {
 
 enum Field<'a> {
     Sint(u64, i64),
+    Float(u64, f32),
     Bytes(u64, &'a [u8]),
 }
 
@@ -125,6 +128,10 @@ fn encode_proto(fields: &[Field<'_>]) -> Vec<u8> {
                     (value as u64) * 2
                 };
                 write_varint64(&mut out, zz);
+            }
+            Field::Float(tag, value) => {
+                write_varint64(&mut out, tag * 8 + 5);
+                out.extend_from_slice(&value.to_le_bytes());
             }
             Field::Bytes(tag, bytes) => {
                 if !bytes.is_empty() {
@@ -437,22 +444,31 @@ fn xmxor(data: &[u8], key: &[u8; 32]) -> Vec<u8> {
     encoded
 }
 
+#[allow(clippy::too_many_arguments)]
 fn medusa(
     query: &[u8; 32],
     f13: &[u8; 20],
     ts: u32,
     who: &HashMap<&str, &str>,
     field21: i64,
+    now_ms: i64,
     r_msg: u32,
     nonce: u32,
     r_pack: u32,
-    proc_nonce: &str,
+    env_launch: i64,
+    env_pid: i64,
+    dev_token: &str,
     proc_started: i64,
 ) -> String {
     let flags = [0u8; 8];
     let device_id = who.get("device_id").copied().unwrap_or("");
     let os_version = who.get("os_version").copied().unwrap_or("12");
     let device_type = who.get("device_type").copied().unwrap_or("PGT-AN10");
+    let brand = who
+        .get("device_brand")
+        .copied()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("HONOR");
     let channel = who.get("channel").copied().unwrap_or("update_64");
     let version_name = who.get("version_name").copied().unwrap_or("7.4.3.32");
 
@@ -461,28 +477,61 @@ fn medusa(
         Field::Sint(2, 2),
         Field::Bytes(3, b"8662"),
         Field::Bytes(4, device_id.as_bytes()),
-        Field::Bytes(5, proc_nonce.as_bytes()),
+        Field::Bytes(5, dev_token.as_bytes()),
         Field::Bytes(6, b"!noperm!"),
+        Field::Sint(7, -888_888),
+        Field::Sint(8, -888_888),
+        Field::Sint(9, 3),
+        Field::Sint(10, -888_888),
+        Field::Bytes(11, b"!notset!"),
         Field::Bytes(12, b"Asia/Shanghai,8"),
         Field::Bytes(13, b"zh_CN"),
+        Field::Sint(14, 4),
+        Field::Float(16, 0.0),
+        Field::Float(17, 0.0),
+        Field::Float(18, 0.0),
+        Field::Float(19, 0.0),
+        Field::Float(20, 0.0),
+        Field::Float(21, 0.0),
         Field::Bytes(22, os_version.as_bytes()),
+        Field::Sint(23, 41),
+        Field::Sint(24, 36),
         Field::Sint(25, proc_started),
+        Field::Sint(26, proc_started),
+        Field::Sint(27, proc_started),
+        Field::Sint(28, now_ms),
+        Field::Sint(29, -1),
         Field::Bytes(30, device_type.as_bytes()),
-        Field::Bytes(31, b"HONOR"),
+        Field::Bytes(31, brand.as_bytes()),
         Field::Bytes(32, device_type.as_bytes()),
-        Field::Bytes(34, b"HONOR"),
+        Field::Bytes(33, device_type.as_bytes()),
+        Field::Bytes(34, brand.as_bytes()),
+        Field::Bytes(35, brand.as_bytes()),
+        Field::Bytes(36, brand.as_bytes()),
+        Field::Sint(38, 31),
+    ]);
+    let env_tail = encode_proto(&[
+        Field::Sint(1, ts as i64),
+        Field::Sint(2, -2),
+        Field::Sint(4, 200),
     ]);
     let env = encode_proto(&[
+        Field::Sint(1, env_launch),
+        Field::Sint(2, 247_235_599),
+        Field::Sint(3, 247_235_596),
+        Field::Sint(5, 7),
         Field::Bytes(6, b"v04.10.03.04-bugfix"),
+        Field::Sint(7, env_pid),
         Field::Bytes(8, channel.as_bytes()),
         Field::Bytes(12, &device),
+        Field::Bytes(13, &env_tail),
         Field::Bytes(14, version_name.as_bytes()),
     ]);
     let nested15 = encode_proto(&[
-        Field::Sint(1, 1),
-        Field::Sint(2, 1),
-        Field::Sint(3, 1),
-        Field::Sint(5, 1),
+        Field::Sint(1, 305),
+        Field::Sint(2, 4),
+        Field::Sint(3, 694_367),
+        Field::Sint(5, 1_621_072_674),
     ]);
     let message = encode_proto(&[
         Field::Bytes(1, &MAGIC),
@@ -499,6 +548,7 @@ fn medusa(
         Field::Bytes(13, f13),
         Field::Bytes(14, &query[..6]),
         Field::Bytes(15, &nested15),
+        Field::Bytes(16, dev_token.as_bytes()),
         Field::Sint(17, ts as i64),
         Field::Bytes(20, b"none"),
         Field::Sint(21, field21),
@@ -676,6 +726,8 @@ pub fn sign_playback_v5(
         let mut headers = HashMap::new();
         headers.insert("x-khronos".to_string(), ts.to_string());
         headers.insert("x-helios".to_string(), helios_deterministic(ts, random32()));
+        let env_launch = (random32() % 21) as i64 + 100;
+        let env_pid = (random32() % 2000) as i64 + 10001;
         headers.insert(
             "x-medusa".to_string(),
             medusa(
@@ -684,10 +736,13 @@ pub fn sign_playback_v5(
                 ts,
                 &who,
                 field21,
+                now_ms as i64,
                 random32(),
                 random32(),
                 random32(),
-                process_nonce(),
+                env_launch,
+                env_pid,
+                device_token(),
                 process_started_ms(),
             ),
         );
@@ -712,12 +767,13 @@ mod tests {
         let pairs = vec![
             ("aid".into(), "8662".into()),
             ("app_name".into(), "novelread".into()),
-            ("version_code".into(), "74332".into()),
-            ("version_name".into(), "7.4.3.32".into()),
-            ("channel".into(), "vivo_8662_64".into()),
+            ("version_code".into(), "74532".into()),
+            ("version_name".into(), "7.4.5.32".into()),
+            ("channel".into(), "update_64".into()),
             ("device_platform".into(), "android".into()),
-            ("device_type".into(), "PGT-AN10".into()),
-            ("os_version".into(), "12".into()),
+            ("device_type".into(), "25053RT47C".into()),
+            ("device_brand".into(), "Redmi".into()),
+            ("os_version".into(), "16".into()),
             ("iid".into(), "123456789".into()),
             ("cdid".into(), "11111111-2222-3333-4444-555555555555".into()),
             ("device_id".into(), "987654321".into()),
@@ -727,11 +783,12 @@ mod tests {
             &pairs,
             None,
             1_750_000_000_000,
-            312,
+            DEFAULT_V5_FIELD21,
         )
         .expect("v5 sign should succeed");
         assert!(signed.headers.contains_key("x-medusa"));
         assert!(signed.headers.contains_key("x-helios"));
         assert!(signed.headers.contains_key("x-khronos"));
+        assert!(device_token().starts_with('A'));
     }
 }

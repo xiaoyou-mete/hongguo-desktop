@@ -1,5 +1,6 @@
+use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn emit_rerun_recursive(dir: &Path) {
@@ -17,7 +18,9 @@ fn emit_rerun_recursive(dir: &Path) {
 }
 
 fn ensure_inject_bundle() {
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest_dir = env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
     let inject_dir = manifest_dir.join("inject");
     let build_script = manifest_dir.join("../scripts/build-inject.mjs");
     let bundle_path = manifest_dir.join("src/generated/inject.bundle.js");

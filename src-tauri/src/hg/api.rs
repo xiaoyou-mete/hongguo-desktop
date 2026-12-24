@@ -4,7 +4,7 @@
 use super::device::{DeviceIdentity, DeviceManager};
 use super::mp4_decrypt::derive_content_key;
 use super::signature::sign_player;
-use super::v5::{encode_query, sign_playback_v5};
+use super::v5::{encode_query, sign_playback_v5, DEFAULT_V5_FIELD21};
 use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, KeyIvInit};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use flate2::{write::GzEncoder, Compression};
@@ -35,6 +35,14 @@ const DETAIL_EDGE_HOSTS: &[&str] = &[
     "api5-normal-lf.fqnovel.com",
     "api3-normal-hl.fqnovel.com",
     "api3-normal-lq.fqnovel.com",
+];
+
+const PRELOAD_EDGE_HOSTS: &[&str] = &[
+    "reading.snssdk.com",
+    "api5-normal-sinfonlineb.fqnovel.com",
+    "api5-normal-sinfonlinea.fqnovel.com",
+    "api5-normal-hl.fqnovel.com",
+    "api5-normal-lf.fqnovel.com",
 ];
 
 const PLAY_EDGE_HOSTS: &[&str] = &[
@@ -469,7 +477,7 @@ pub async fn fetch_episode_list(
         let req = if attempt < 4 {
             build_player_signed(&base, params, Some(gz_body.clone()), "POST", ua)
         } else {
-            build_v5_signed(&base, params, Some(gz_body.clone()), "POST", ua, 312)?
+            build_v5_signed(&base, params, Some(gz_body.clone()), "POST", ua, DEFAULT_V5_FIELD21)?
         };
 
         match execute_json(client, req, 10).await {
@@ -577,26 +585,15 @@ pub async fn fetch_episode_list(
     })
 }
 
-fn build_video_tab_request(
+fn build_video_tab_v5_request(
     identity: &DeviceIdentity,
     vid: &str,
     host: &str,
     use_os_player: bool,
-) -> SignedRequest {
+) -> Result<SignedRequest, String> {
     let base = format!("https://{host}/reading/bookapi/video_tab/multi_video_model/v1/");
-    let params = vec![
-        ("aid".into(), "8662".into()),
-        ("app_name".into(), "novelread".into()),
-        ("version_code".into(), "74332".into()),
-        ("version_name".into(), "7.4.3.32".into()),
-        ("channel".into(), "vivo_8662_64".into()),
-        ("device_platform".into(), "android".into()),
-        ("device_type".into(), "PGT-AN10".into()),
-        ("os_version".into(), "12".into()),
-        ("update_version_code".into(), "74332".into()),
-        ("iid".into(), identity.iid.clone()),
-        ("cdid".into(), identity.cdid.clone()),
-        ("device_id".into(), identity.device_id.clone()),
+    let mut params = detail_params(identity);
+    params.extend([
         ("video_id".into(), vid.to_string()),
         ("video_id_type".into(), "0".into()),
         ("device_level".into(), "1".into()),
@@ -609,11 +606,22 @@ fn build_video_tab_request(
         ("video_platform".into(), "1024".into()),
         ("source".into(), "0".into()),
         ("from_video_id".into(), String::new()),
-    ];
-    build_player_signed(&base, params, None, "GET", identity.user_agent("74332"))
+    ]);
+    build_v5_signed(
+        &base,
+        params,
+        None,
+        "GET",
+        identity.user_agent("74532"),
+        DEFAULT_V5_FIELD21,
+    )
 }
 
-fn build_preload_request(identity: &DeviceIdentity, vid: &str) -> Result<SignedRequest, String> {
+fn build_preload_request(
+    identity: &DeviceIdentity,
+    vid: &str,
+    host: &str,
+) -> Result<SignedRequest, String> {
     let payload = json!({
         "biz_param": {
             "detail_page_version": 0,
@@ -631,12 +639,12 @@ fn build_preload_request(identity: &DeviceIdentity, vid: &str) -> Result<SignedR
     });
     let body = gzip_bytes(&serde_json::to_vec(&payload).map_err(|e| e.to_string())?)?;
     build_v5_signed(
-        "https://reading.snssdk.com/novel/player/multi_video_model/preload/v1",
+        &format!("https://{host}/novel/player/multi_video_model/preload/v1"),
         detail_params(identity),
         Some(body),
         "POST",
         identity.user_agent("74532"),
-        312,
+        DEFAULT_V5_FIELD21,
     )
 }
 
@@ -648,40 +656,26 @@ fn build_player_v5_request(
     let payload = json!({
         "biz_param": {
             "detail_page_version": 0,
-            "device_level": 3,
+            "device_level": 2,
             "disable_digg_stat": false,
-            "from_video_id": "",
+            "disable_video_relate_book": false,
             "need_all_video_definition": true,
             "need_mp4_align": false,
-            "source": 9,
             "use_os_player": false,
             "use_server_dns": false,
-            "video_platform": 3,
+            "video_platform": 1024,
         },
         "mixed_video_id_map": { "1004": [vid] },
+        "dr_scene": "preload",
     });
     let body = gzip_bytes(&serde_json::to_vec(&payload).map_err(|e| e.to_string())?)?;
-    let params = vec![
-        ("aid".into(), "8662".into()),
-        ("app_name".into(), "novelread".into()),
-        ("version_code".into(), "74332".into()),
-        ("version_name".into(), "7.4.3.32".into()),
-        ("channel".into(), "vivo_8662_64".into()),
-        ("device_platform".into(), "android".into()),
-        ("device_type".into(), "PGT-AN10".into()),
-        ("os_version".into(), "12".into()),
-        ("update_version_code".into(), "74332".into()),
-        ("iid".into(), identity.iid.clone()),
-        ("cdid".into(), identity.cdid.clone()),
-        ("device_id".into(), identity.device_id.clone()),
-    ];
     build_v5_signed(
         &format!("https://{host}/novel/player/multi_video_model/player/v1"),
-        params,
+        detail_params(identity),
         Some(body),
         "POST",
-        identity.user_agent("74332"),
-        377,
+        identity.user_agent("74532"),
+        DEFAULT_V5_FIELD21,
     )
 }
 
@@ -1059,13 +1053,13 @@ pub async fn fetch_play_url(
 
     let mut last_err = String::from("未能获取本集片源模型");
 
-    // 1. Primary route: video_tab (player auth) starting from fastest remembered edge host
-    let play_start = BEST_PLAY_HOST_IDX.load(Ordering::Relaxed) % PLAY_EDGE_HOSTS.len();
+    // 1. Primary route: preload (V5 Medusa) starting from fastest remembered edge host
+    let play_start = BEST_PLAY_HOST_IDX.load(Ordering::Relaxed) % PRELOAD_EDGE_HOSTS.len();
     for idx in 0..3 {
-        let host_idx = (play_start + idx) % PLAY_EDGE_HOSTS.len();
-        let host = PLAY_EDGE_HOSTS[host_idx];
+        let host_idx = (play_start + idx) % PRELOAD_EDGE_HOSTS.len();
+        let host = PRELOAD_EDGE_HOSTS[host_idx];
         let identity = devices.get_or_register(client).await?;
-        let req = build_video_tab_request(&identity, vid, host, false);
+        let req = build_preload_request(&identity, vid, host)?;
         match execute_json(client, req, 8).await {
             Ok(json) => {
                 if let Some(m) = extract_video_model(&json, vid) {
@@ -1074,13 +1068,13 @@ pub async fn fetch_play_url(
                         Ok(parsed) => return Ok(parsed),
                         Err(err) => {
                             last_err = err;
-                            // Got a valid model from video_tab but no compatible codec (e.g. ByteVC2-only);
-                            // break out of edge retries and try V5 / os-player fallback routes below.
+                            // Got a valid model from preload but no compatible codec (e.g. ByteVC2-only);
+                            // break out of edge retries and try video_tab / os-player fallback routes below.
                             break;
                         }
                     }
                 }
-                last_err = "video_tab 未返回有效分集模型".to_string();
+                last_err = "preload 未返回有效分集模型".to_string();
             }
             Err(err) => {
                 if err == "EMPTY_RESPONSE" && idx == 0 {
@@ -1091,14 +1085,13 @@ pub async fn fetch_play_url(
         }
     }
 
-    // 2. Fallback routes: preload (V5), player (V5), and video_tab with use_os_player=1
+    // 2. Fallback routes: video_tab (V5, standard + use_os_player=1) and player (V5)
     let identity = devices.get_or_register(client).await?;
-    let os_player_host = PLAY_EDGE_HOSTS[BEST_PLAY_HOST_IDX.load(Ordering::Relaxed) % PLAY_EDGE_HOSTS.len()];
     let fallback_reqs: Vec<Result<SignedRequest, String>> = vec![
-        build_preload_request(&identity, vid),
-        build_player_v5_request(&identity, vid, "api5-normal-sinfonlineb.fqnovel.com"),
-        build_player_v5_request(&identity, vid, "api5-normal-sinfonlinea.fqnovel.com"),
-        Ok(build_video_tab_request(&identity, vid, os_player_host, true)),
+        build_video_tab_v5_request(&identity, vid, PLAY_EDGE_HOSTS[0], false),
+        build_video_tab_v5_request(&identity, vid, PLAY_EDGE_HOSTS[1], true),
+        build_player_v5_request(&identity, vid, PLAY_EDGE_HOSTS[0]),
+        build_player_v5_request(&identity, vid, PLAY_EDGE_HOSTS[1]),
     ];
     for req_res in fallback_reqs {
         let Ok(req) = req_res else { continue };
@@ -1130,6 +1123,7 @@ fn extract_video_model(json: &Value, vid: &str) -> Option<Value> {
     let data = json.get("data")?;
     let entries = data
         .get("1004")
+        .or_else(|| data.get("1001"))
         .or_else(|| data.get("video_model_data"))
         .unwrap_or(data);
     let entry = entries.get(vid)?;
