@@ -19,7 +19,9 @@ import {
   scheduleStandbyPreload,
   setFullPlayerStatus,
   syncFullPlayerHeaderButtons,
+  syncFullPlayerMediaSession,
 } from "./full-player.js";
+import { clearPlayerMediaSession } from "./media-session.js";
 
 // ---- 独立小窗播放器联动 ----
 export function syncLocalProgress(update) {
@@ -75,6 +77,7 @@ export function syncLocalProgress(update) {
 export function pauseForMini() {
   dmStopLoop();
   clearStandbyPreload({ unload: true });
+  clearPlayerMediaSession();
   document.querySelectorAll("video").forEach((v) => {
     try {
       v.pause();
@@ -95,6 +98,7 @@ export function requestOpenMini() {
     session = {
       series_id: String(fullPlayer.seriesId),
       series_title: fullPlayer.seriesTitle || "红果短剧",
+      series_cover: fullPlayer.seriesCover || "",
       episodes: fullPlayer.episodes,
       current_index: fullPlayer.currentIndex,
       current_time: curTime,
@@ -114,7 +118,8 @@ export function requestOpenMini() {
     const saved = readProgressMap()[sid];
     session = {
       series_id: String(sid),
-      series_title: "",
+      series_title: (saved && typeof saved.series_title === "string" ? saved.series_title : "") || "",
+      series_cover: (saved && typeof saved.cover === "string" ? saved.cover : "") || "",
       episodes: [],
       current_index: saved ? Math.max(0, (Number(saved.vid_index) || 1) - 1) : 0,
       current_time: saved ? Number(saved.time) || 0 : 0,
@@ -176,6 +181,7 @@ export async function resumeFromMini(update, openIfClosed = false) {
       video.currentTime = resumeTime;
     }
     setFullPlayerStatus(false);
+    syncFullPlayerMediaSession();
     video.play().catch(() => {});
     scheduleStandbyPreload(600);
     return;

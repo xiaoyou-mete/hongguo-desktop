@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>红果短剧 · 小窗播放</title>
+    <link rel="icon" type="image/png" href="./app-artwork.png" />
     <style>
       :root {
         --accent: #ff3b5c;
@@ -994,6 +995,7 @@
           sessionId: 0,
           seriesId: null,
           seriesTitle: "红果短剧",
+          seriesCover: "",
           episodes: [],
           currentIndex: 0,
           preferredQuality: "auto",
@@ -1172,6 +1174,169 @@
           titleEl.textContent = state.seriesTitle || "红果短剧";
           epBadgeEl.textContent = ep ? `${ep.vid_index}/${state.episodes.length}` : "-";
         }
+
+        // System Now Playing (macOS Control Center / Menu Bar & Windows SMTC)
+        const mediaSessionState = {
+          seq: 0,
+          fallbackUrl: new URL("./app-artwork.png", window.location.href).href,
+          usingFallback: true,
+          coverCache: new Map(),
+        };
+
+        (async () => {
+          try {
+            const resp = await fetch("./app-artwork.png");
+            if (!resp.ok) return;
+            const blob = await resp.blob();
+            const dataUrl = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(blob);
+            });
+            if (dataUrl) {
+              mediaSessionState.fallbackUrl = dataUrl;
+              if (mediaSessionState.usingFallback) {
+                syncMiniMediaSession();
+              }
+            }
+          } catch (_) {}
+        })();
+
+        function applyMiniMediaMetadata(title, artist, artwork, usingFallback) {
+          if (!("mediaSession" in navigator) || typeof MediaMetadata !== "function") return;
+          mediaSessionState.usingFallback = !!usingFallback;
+          try {
+            navigator.mediaSession.metadata = new MediaMetadata({
+              title: title || "红果短剧",
+              artist: artist || "红果短剧",
+              album: "红果短剧",
+              artwork,
+            });
+          } catch (_) {}
+        }
+
+        function syncMiniMediaSession() {
+          if (!("mediaSession" in navigator) || typeof MediaMetadata !== "function") return;
+          const ep = state.episodes[state.currentIndex];
+          const title = (typeof state.seriesTitle === "string" && state.seriesTitle.trim()) || "红果短剧";
+          const artist = ep
+            ? state.episodes.length > 0
+              ? `第 ${ep.vid_index} / ${state.episodes.length} 集`
+              : `第 ${ep.vid_index} 集`
+            : "小窗播放";
+          const fallbackArtwork = [
+            { src: mediaSessionState.fallbackUrl, sizes: "256x256", type: "image/png" },
+          ];
+          const rawCover = typeof state.seriesCover === "string" ? state.seriesCover.trim() : "";
+          const cleanCover = /^https?:\/\//i.test(rawCover) ? rawCover : "";
+          const seq = ++mediaSessionState.seq;
+
+          if (!cleanCover) {
+            applyMiniMediaMetadata(title, artist, fallbackArtwork, true);
+            return;
+          }
+
+          const cached = mediaSessionState.coverCache.get(cleanCover);
+          if (cached) {
+            if (cached.ok) {
+              applyMiniMediaMetadata(title, artist, [{ src: cached.src, sizes: cached.sizes }], false);
+            } else {
+              applyMiniMediaMetadata(title, artist, fallbackArtwork, true);
+            }
+            return;
+          }
+
+          // Immediately display app logo while probing remote cover so no gray placeholder appears
+          applyMiniMediaMetadata(title, artist, fallbackArtwork, true);
+
+          const img = new Image();
+          img.onload = () => {
+            const w = img.naturalWidth || 0;
+            const h = img.naturalHeight || 0;
+            if (w > 0 && h > 0) {
+              const sizes = `${w}x${h}`;
+              mediaSessionState.coverCache.set(cleanCover, { ok: true, src: cleanCover, sizes });
+              if (seq === mediaSessionState.seq) {
+                applyMiniMediaMetadata(title, artist, [{ src: cleanCover, sizes }], false);
+              }
+            } else {
+              mediaSessionState.coverCache.set(cleanCover, { ok: false });
+            }
+          };
+          img.onerror = () => {
+            mediaSessionState.coverCache.set(cleanCover, { ok: false });
+          };
+          img.src = cleanCover;
+        }
+
+        function syncMiniMediaPositionState(el) {
+          if (!("mediaSession" in navigator) || typeof navigator.mediaSession.setPositionState !== "function") {
+            return;
+          }
+          const target = el || video;
+          if (!target || !Number.isFinite(target.duration) || target.duration <= 0) return;
+          const duration = target.duration;
+          const position = Math.max(
+            0,
+            Math.min(duration, Number.isFinite(target.currentTime) ? target.currentTime : 0)
+          );
+          const playbackRate =
+            Number.isFinite(target.playbackRate) && target.playbackRate > 0 ? target.playbackRate : 1;
+          try {
+            navigator.mediaSession.setPositionState({ duration, playbackRate, position });
+          } catch (_) {}
+        }
+
+        function syncMiniMediaPlaybackState(el) {
+          if (!("mediaSession" in navigator)) return;
+          const target = el || video;
+          try {
+            navigator.mediaSession.playbackState = !target || target.paused ? "paused" : "playing";
+          } catch (_) {}
+          syncMiniMediaPositionState(target);
+        }
+
+        function bindMiniMediaActions() {
+          if (!("mediaSession" in navigator)) return;
+          const actions = {
+            play: () => {
+              video.play().catch(() => {});
+            },
+            pause: () => {
+              video.pause();
+            },
+            previoustrack: () => {
+              playEpisode(state.currentIndex - 1, { resumeTime: 0, autoPlay: true });
+            },
+            nexttrack: () => {
+              playEpisode(state.currentIndex + 1, { resumeTime: 0, autoPlay: true });
+            },
+            seekbackward: (details) => {
+              if (!Number.isFinite(video.duration)) return;
+              const offset = Number(details?.seekOffset) || 10;
+              video.currentTime = Math.max(0, (video.currentTime || 0) - offset);
+              syncMiniMediaPositionState(video);
+            },
+            seekforward: (details) => {
+              if (!Number.isFinite(video.duration)) return;
+              const offset = Number(details?.seekOffset) || 10;
+              video.currentTime = Math.min(video.duration, (video.currentTime || 0) + offset);
+              syncMiniMediaPositionState(video);
+            },
+            seekto: (details) => {
+              if (!Number.isFinite(video.duration) || typeof details?.seekTime !== "number") return;
+              video.currentTime = Math.max(0, Math.min(video.duration, details.seekTime));
+              syncMiniMediaPositionState(video);
+            },
+          };
+          for (const [name, fn] of Object.entries(actions)) {
+            try {
+              navigator.mediaSession.setActionHandler(name, fn);
+            } catch (_) {}
+          }
+        }
+        bindMiniMediaActions();
 
         function renderQualityMenu() {
           qMenu.innerHTML = "";
@@ -1912,6 +2077,7 @@
 
           highlightDrawer();
           syncButtons();
+          syncMiniMediaSession();
 
           const desiredMuted = !!video.muted;
           const desiredVolume =
@@ -2147,6 +2313,7 @@
             syncVideoFitStyle();
           }
           state.seriesTitle = session.series_title || "红果短剧";
+          state.seriesCover = typeof session.series_cover === "string" ? session.series_cover.trim() : "";
           state.episodes = Array.isArray(session.episodes) ? session.episodes : [];
           state.currentIndex = Math.max(0, Number(session.current_index) || 0);
           state.preferredQuality = session.preferred_quality || "auto";
@@ -2169,6 +2336,9 @@
             try {
               const data = await invoke("fetch_full_episodes", { seriesId: state.seriesId });
               state.seriesTitle = data?.series_title || state.seriesTitle;
+              if (typeof data?.cover === "string" && data.cover.trim()) {
+                state.seriesCover = data.cover.trim();
+              }
               state.episodes = Array.isArray(data?.episodes) ? data.episodes : [];
               if (!state.episodes.length) throw new Error("未获取到分集");
             } catch (err) {
@@ -2191,6 +2361,11 @@
         async function restoreToMain() {
           const payload = buildProgressPayload();
           video.pause();
+          if ("mediaSession" in navigator) {
+            try {
+              navigator.mediaSession.playbackState = "none";
+            } catch (_) {}
+          }
           try {
             await invoke("restore_from_mini", { update: payload });
           } catch (_) {}
@@ -2199,6 +2374,11 @@
         async function closeMini() {
           const payload = buildProgressPayload();
           video.pause();
+          if ("mediaSession" in navigator) {
+            try {
+              navigator.mediaSession.playbackState = "none";
+            } catch (_) {}
+          }
           try {
             await invoke("close_mini_player", { update: payload });
           } catch (_) {}
@@ -2224,6 +2404,7 @@
           state.playbackRate = SPEEDS[nextIdx];
           video.playbackRate = state.playbackRate;
           syncButtons();
+          syncMiniMediaPositionState(video);
           syncProgress(true);
           showToast(`倍速 ${state.playbackRate}x`);
         }
@@ -2233,10 +2414,12 @@
           el.addEventListener("play", () => {
             if (el !== video) return;
             syncButtons();
+            syncMiniMediaPlaybackState(el);
           });
           el.addEventListener("pause", () => {
             if (el !== video) return;
             syncButtons();
+            syncMiniMediaPlaybackState(el);
             syncProgress(true);
           });
           el.addEventListener("playing", () => {
@@ -2245,6 +2428,7 @@
             setStatus(false);
             applyOrientation();
             scheduleBlackBarDetection();
+            syncMiniMediaPlaybackState(el);
             syncProgress(true);
             scheduleMiniPreload(1800);
           });
@@ -2269,12 +2453,14 @@
               clearMiniStatusTimer();
               setStatus(false);
             }
+            syncMiniMediaPositionState(el);
             syncProgress(true);
           });
           el.addEventListener("loadedmetadata", () => {
             if (el !== video) return;
             timeDurEl.textContent = fmtTime(el.duration);
             applyOrientation();
+            syncMiniMediaPositionState(el);
           });
           el.addEventListener("resize", () => {
             if (el !== video) return;

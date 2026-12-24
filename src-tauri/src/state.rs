@@ -113,6 +113,8 @@ pub struct MiniSession {
     #[serde(default)]
     pub series_title: String,
     #[serde(default)]
+    pub series_cover: String,
+    #[serde(default)]
     pub episodes: Vec<MiniEpisodeItem>,
     #[serde(default)]
     pub current_index: usize,

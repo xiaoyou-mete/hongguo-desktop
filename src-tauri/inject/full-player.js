@@ -33,6 +33,13 @@ import { toggleHistoryModal } from "./history.js";
 import { toggleHelpModal } from "./help-modal.js";
 import { requestOpenMini } from "./mini-bridge.js";
 import { syncHistoryFab } from "./page-chrome.js";
+import {
+  bindPlayerMediaActions,
+  clearPlayerMediaSession,
+  syncPlayerPlaybackState,
+  syncPlayerPositionState,
+  updatePlayerMediaSession,
+} from "./media-session.js";
 
 // ---- 双 <video> 无缝连播切换引擎 ----
 const videoDeck = {
@@ -651,6 +658,7 @@ export function ensureFullPlayerOverlay() {
       if (el !== videoDeck.active) return;
       syncFpPlaybackUi();
       dmStartLoop();
+      if (fullPlayer.open) syncPlayerPlaybackState(el);
     });
     el.addEventListener("volumechange", () => {
       if (el !== videoDeck.active || !fullPlayer.open) return;
@@ -667,6 +675,7 @@ export function ensureFullPlayerOverlay() {
     el.addEventListener("loadedmetadata", () => {
       if (el !== videoDeck.active) return;
       if (fpTimeDur) fpTimeDur.textContent = fpFmtTime(el.duration);
+      if (fullPlayer.open) syncPlayerPositionState(el);
     });
     el.addEventListener("timeupdate", () => {
       if (el !== videoDeck.active || !fullPlayer.open || !fullPlayer.seriesId) return;
@@ -688,7 +697,10 @@ export function ensureFullPlayerOverlay() {
       if (el !== videoDeck.active) return;
       syncFpPlaybackUi();
       dmStopLoop();
-      if (fullPlayer.open) reportCloudProgress(true);
+      if (fullPlayer.open) {
+        reportCloudProgress(true);
+        syncPlayerPlaybackState(el);
+      }
     });
     el.addEventListener("playing", () => {
       if (el !== videoDeck.active) return;
@@ -696,6 +708,7 @@ export function ensureFullPlayerOverlay() {
       setFullPlayerStatus(false);
       dmStartLoop();
       scheduleStandbyPreload(1800);
+      if (fullPlayer.open) syncPlayerPlaybackState(el);
     });
     el.addEventListener("canplay", () => {
       if (el !== videoDeck.active) return;
@@ -721,6 +734,7 @@ export function ensureFullPlayerOverlay() {
         setFullPlayerStatus(false);
         danmakuState.anim.lastTime = undefined;
         dmStartLoop();
+        syncPlayerPositionState(el);
       }
     });
     el.addEventListener("emptied", () => {
@@ -1030,9 +1044,65 @@ export function setFullPlayerStatus(visible, message = "", isError = false) {
 export function setFullPlayerSpeed(rate) {
   fullPlayer.playbackRate = rate;
   const video = document.getElementById("hg-native-video");
-  if (video) video.playbackRate = rate;
+  if (video) {
+    video.playbackRate = rate;
+    if (fullPlayer.open) syncPlayerPositionState(video);
+  }
   syncFullPlayerHeaderButtons();
   showToast(`⚡ 倍速 ${rate}x`);
+}
+
+export function syncFullPlayerMediaSession() {
+  if (!fullPlayer.open || desktopState.mini_mode) return;
+  const ep = fullPlayer.episodes[fullPlayer.currentIndex];
+  const total = fullPlayer.episodes.length || fullPlayer.seriesTotal || 0;
+  const artist = ep
+    ? total > 0
+      ? `第 ${ep.vid_index} / ${total} 集`
+      : `第 ${ep.vid_index} 集`
+    : "红果短剧";
+  updatePlayerMediaSession({
+    title: fullPlayer.seriesTitle || "红果短剧",
+    artist,
+    album: "红果短剧",
+    coverUrl: fullPlayer.seriesCover || "",
+  });
+  bindPlayerMediaActions({
+    play: () => {
+      const v = getActiveVideoEl();
+      if (v) v.play().catch(() => {});
+    },
+    pause: () => {
+      const v = getActiveVideoEl();
+      if (v) v.pause();
+    },
+    previoustrack: () => {
+      if (fullPlayer.open) playFullEpisodeByIndex(fullPlayer.currentIndex - 1);
+    },
+    nexttrack: () => {
+      if (fullPlayer.open) playFullEpisodeByIndex(fullPlayer.currentIndex + 1);
+    },
+    seekbackward: (details) => {
+      const v = getActiveVideoEl();
+      if (!v || !Number.isFinite(v.duration)) return;
+      const offset = Number(details?.seekOffset) || 10;
+      v.currentTime = Math.max(0, (v.currentTime || 0) - offset);
+      syncPlayerPositionState(v);
+    },
+    seekforward: (details) => {
+      const v = getActiveVideoEl();
+      if (!v || !Number.isFinite(v.duration)) return;
+      const offset = Number(details?.seekOffset) || 10;
+      v.currentTime = Math.min(v.duration, (v.currentTime || 0) + offset);
+      syncPlayerPositionState(v);
+    },
+    seekto: (details) => {
+      const v = getActiveVideoEl();
+      if (!v || !Number.isFinite(v.duration) || typeof details?.seekTime !== "number") return;
+      v.currentTime = Math.max(0, Math.min(v.duration, details.seekTime));
+      syncPlayerPositionState(v);
+    },
+  });
 }
 
 export function toggleFullPlayerDrawer(force) {
@@ -1370,6 +1440,7 @@ export async function playFullEpisodeByIndex(
   const codecTag = document.getElementById("hg-fp-codec-tag");
   if (epTag) epTag.textContent = `第 ${ep.vid_index} / ${fullPlayer.episodes.length} 集`;
   highlightActiveEpisodeButton();
+  syncFullPlayerMediaSession();
 
   // Reset danmaku for this episode and fetch immediately (hits warm cache if preloaded)
   const sameEpisodeLoaded =
@@ -1781,6 +1852,7 @@ export function closeFullPlayer() {
     } catch (_) {}
   }
   resetVideoElement(getStandbyVideoEl());
+  clearPlayerMediaSession();
   syncFullPlayerHeaderButtons();
   syncHistoryFab();
 }
