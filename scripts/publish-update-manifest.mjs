@@ -36,6 +36,14 @@ export function matchReleaseAsset(assets, descriptor) {
   return null;
 }
 
+export function buildCanonicalAssetUrl(repo, tag, filename) {
+  return `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(filename)}`;
+}
+
+export function buildCanonicalReleaseUrl(repo, tag) {
+  return `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`;
+}
+
 export function buildUpdateManifest({ repo, version, tag, release, metas, assets }) {
   const platforms = {};
   const checksumEntries = [];
@@ -55,15 +63,20 @@ export function buildUpdateManifest({ repo, version, tag, release, metas, assets
       ? matchReleaseAsset(assets, meta.fallback)
       : null;
 
+    // Draft releases return temporary `/releases/download/untagged-.../` URLs from GitHub API,
+    // which turn into HTTP 404 once published. Always emit canonical tag-based download URLs.
+    const primaryUrl = buildCanonicalAssetUrl(repo, tag, primaryAsset.name);
+    const installerUrl = installerAsset
+      ? buildCanonicalAssetUrl(repo, tag, installerAsset.name)
+      : primaryUrl;
+
     platforms[meta.platform] = {
       filename: primaryAsset.name,
-      url: primaryAsset.browser_download_url,
+      url: primaryUrl,
       sha256: meta.primary.sha256,
       size: Number(primaryAsset.size) || meta.primary.size,
       kind: meta.kind,
-      installer_url: installerAsset
-        ? installerAsset.browser_download_url
-        : primaryAsset.browser_download_url,
+      installer_url: installerUrl,
     };
 
     checksumEntries.push({
@@ -100,8 +113,7 @@ export function buildUpdateManifest({ repo, version, tag, release, metas, assets
     tag,
     published_at: release.published_at || release.created_at || new Date().toISOString(),
     notes: String(release.body || "").trim(),
-    release_url:
-      release.html_url || `https://github.com/${repo}/releases/tag/${tag}`,
+    release_url: buildCanonicalReleaseUrl(repo, tag),
     platforms,
   };
 

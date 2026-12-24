@@ -624,6 +624,35 @@ pub fn is_safe_filename(name: &str) -> bool {
         && !name.chars().any(|c| c.is_control())
 }
 
+pub fn normalize_release_asset_url(raw: &str, tag: &str) -> String {
+    let untagged_prefix = format!(
+        "https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/download/untagged-"
+    );
+    if !tag.is_empty() && raw.starts_with(&untagged_prefix) {
+        if let Some(rest) = raw.strip_prefix(&untagged_prefix) {
+            if let Some((_, file_part)) = rest.split_once('/') {
+                if !file_part.is_empty() {
+                    return format!(
+                        "https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/download/{tag}/{file_part}"
+                    );
+                }
+            }
+        }
+    }
+    raw.to_string()
+}
+
+fn normalize_release_page_url(raw: &str, tag: &str) -> String {
+    let untagged_prefix = format!(
+        "https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/tag/untagged-"
+    );
+    if raw.is_empty() || raw.starts_with(&untagged_prefix) {
+        format!("https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/tag/{tag}")
+    } else {
+        raw.to_string()
+    }
+}
+
 fn validate_platform_asset(asset: &PlatformAsset) -> Result<(), String> {
     if !is_safe_filename(&asset.filename) {
         return Err("更新清单中的文件名不合法".to_string());
@@ -1223,7 +1252,7 @@ pub async fn check_for_updates(
         return Ok(snap);
     }
 
-    let Some(asset) = select_platform_asset(&manifest) else {
+    let Some(mut asset) = select_platform_asset(&manifest) else {
         let msg = format!(
             "发现新版本 v{remote_ver}，但未找到适配 {} 的安装包",
             current_platform_label()
@@ -1238,6 +1267,16 @@ pub async fn check_for_updates(
         }
         return Err(msg);
     };
+
+    let tag = if manifest.tag.is_empty() {
+        format!("v{remote_ver}")
+    } else {
+        manifest.tag.clone()
+    };
+    asset.url = normalize_release_asset_url(&asset.url, &tag);
+    if let Some(ref inst_url) = asset.installer_url {
+        asset.installer_url = Some(normalize_release_asset_url(inst_url, &tag));
+    }
 
     if let Err(err) = validate_platform_asset(&asset) {
         if manual {
@@ -1254,16 +1293,7 @@ pub async fn check_for_updates(
     let (can_auto_install, install_hint) = evaluate_install_capability(&asset);
     let latest_cfg = updater.inner.lock().unwrap().config.clone();
     let manual_download_url = build_preferred_browser_url(&asset, &latest_cfg);
-    let tag = if manifest.tag.is_empty() {
-        format!("v{remote_ver}")
-    } else {
-        manifest.tag.clone()
-    };
-    let release_url = if manifest.release_url.is_empty() {
-        format!("https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/tag/{tag}")
-    } else {
-        manifest.release_url.clone()
-    };
+    let release_url = normalize_release_page_url(&manifest.release_url, &tag);
 
     let info = UpdateInfo {
         version: remote_ver.clone(),
@@ -2201,6 +2231,24 @@ mod tests {
         assert!(!is_valid_release_asset_url(
             "https://github.com/xiaoyou-mete/hongguo-desktop/releases/download/v0.1.2/../../evil.exe"
         ));
+    }
+
+    #[test]
+    fn test_untagged_draft_url_normalization() {
+        assert_eq!(
+            normalize_release_asset_url(
+                "https://github.com/xiaoyou-mete/hongguo-desktop/releases/download/untagged-bfdae9a8c4cb09794b00/hongguo-desktop_0.2.1_macos_arm64.app.zip",
+                "v0.2.1"
+            ),
+            "https://github.com/xiaoyou-mete/hongguo-desktop/releases/download/v0.2.1/hongguo-desktop_0.2.1_macos_arm64.app.zip"
+        );
+        assert_eq!(
+            normalize_release_page_url(
+                "https://github.com/xiaoyou-mete/hongguo-desktop/releases/tag/untagged-bfdae9a8c4cb09794b00",
+                "v0.2.1"
+            ),
+            "https://github.com/xiaoyou-mete/hongguo-desktop/releases/tag/v0.2.1"
+        );
     }
 
     #[test]
