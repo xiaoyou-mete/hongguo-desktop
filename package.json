@@ -9,7 +9,7 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
-    "icon": "tauri icon assets/app-icon.png"
+    "icon": "node scripts/generate-icons.mjs"
   },
   "engines": {
     "node": ">=22 <23"
