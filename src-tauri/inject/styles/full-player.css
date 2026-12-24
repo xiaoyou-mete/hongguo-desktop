@@ -426,13 +426,25 @@ html.hg-macos .hg-fp-header {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 }
-#hg-native-video {
+.hg-native-video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
   background: #000;
   outline: none;
+  z-index: 1;
+  opacity: 0.001;
+  pointer-events: none;
+  transform: translateZ(0);
+}
+.hg-native-video.is-active {
+  z-index: 2;
+  opacity: 1;
+  pointer-events: auto;
 }
 .hg-fp-danmaku {
   position: absolute;
@@ -685,6 +697,7 @@ html.hg-mini-mode .hg-fp-danmaku {
 .hg-fp-status {
   position: absolute;
   inset: 0;
+  z-index: 6;
   display: none;
   flex-direction: column;
   align-items: center;
@@ -805,7 +818,7 @@ html.hg-mini-mode .hg-fp-danmaku {
 html.hg-mini-mode #hg-fp-mini-placeholder {
   display: flex;
 }
-html.hg-mini-mode #hg-native-video {
+html.hg-mini-mode .hg-native-video {
   visibility: hidden;
 }
 #hg-fp-mini-placeholder .hg-mini-ph-icon {

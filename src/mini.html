@@ -97,15 +97,27 @@
         pointer-events: none;
       }
 
-      #video {
+      .mini-video {
+        position: absolute;
+        inset: 0;
         width: 100%;
         height: 100%;
         object-fit: contain;
         display: block;
         background: #000;
+        z-index: 1;
+        opacity: 0.001;
+        pointer-events: none;
+        transform: translateZ(0);
       }
 
-      #app.fit-cover #video {
+      .mini-video.is-active {
+        z-index: 2;
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      #app.fit-cover .mini-video {
         object-fit: cover;
       }
 
@@ -780,7 +792,8 @@
   <body>
     <div id="app" class="hud-visible">
       <div id="stage">
-        <video id="video" playsinline autoplay muted disablepictureinpicture></video>
+        <video class="mini-video is-active" id="video" playsinline muted preload="auto" disablepictureinpicture></video>
+        <video class="mini-video" id="video-standby" playsinline muted preload="auto" disablepictureinpicture></video>
         <button id="center-play" type="button" title="播放 / 暂停 (Space)"></button>
         <div id="status">
           <div class="spinner" id="spinner"></div>
@@ -957,7 +970,10 @@
 
         const appEl = document.getElementById("app");
         const stageEl = document.getElementById("stage");
-        const video = document.getElementById("video");
+        const videoA = document.getElementById("video");
+        const videoB = document.getElementById("video-standby");
+        let video = videoA;
+        let standbyVideo = videoB;
         const statusEl = document.getElementById("status");
         const spinnerEl = document.getElementById("spinner");
         const statusTextEl = document.getElementById("status-text");
@@ -1112,6 +1128,7 @@
               toggleQualityMenu(false);
               if (state.preferredQuality === id) return;
               state.preferredQuality = id;
+              clearStandbyPreload({ unload: true });
               syncButtons();
               const cur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
               showToast(`切换清晰度：${label}`);
@@ -1247,7 +1264,301 @@
           invoke("sync_mini_progress", { update: payload }).catch(() => {});
         }
 
-        async function playEpisode(index, { resumeTime = 0, autoPlay = true } = {}) {
+        const miniDeck = {
+          statusTimer: 0,
+          preloadTimer: 0,
+          recycleRaf: 0,
+          abortTransition: null,
+          standbyMeta: {
+            seq: 0,
+            seriesId: "",
+            vid: "",
+            preferredQuality: "",
+            streamInfo: null,
+            primed: false,
+            loading: false,
+            error: false,
+            abort: null,
+          },
+        };
+
+        function clearMiniStatusTimer() {
+          if (miniDeck.statusTimer) {
+            clearTimeout(miniDeck.statusTimer);
+            miniDeck.statusTimer = 0;
+          }
+        }
+
+        function clearMiniPreloadTimer() {
+          if (miniDeck.preloadTimer) {
+            clearTimeout(miniDeck.preloadTimer);
+            miniDeck.preloadTimer = 0;
+          }
+        }
+
+        function scheduleMiniStatus(text, delayMs = 260) {
+          clearMiniStatusTimer();
+          if (delayMs <= 0) {
+            setStatus(true, text, false);
+            return;
+          }
+          miniDeck.statusTimer = setTimeout(() => {
+            miniDeck.statusTimer = 0;
+            setStatus(true, text, false);
+          }, delayMs);
+        }
+
+        function resetMiniVideoEl(el) {
+          if (!el) return;
+          try {
+            el.pause();
+            if (el !== video) el.muted = true;
+            el.removeAttribute("src");
+            el.load();
+          } catch (_) {}
+        }
+
+        function cancelMiniTransition() {
+          if (typeof miniDeck.abortTransition === "function") {
+            const fn = miniDeck.abortTransition;
+            miniDeck.abortTransition = null;
+            try {
+              fn();
+            } catch (_) {}
+          }
+          clearMiniStatusTimer();
+        }
+
+        function clearStandbyPreload({ unload = true } = {}) {
+          clearMiniPreloadTimer();
+          if (miniDeck.recycleRaf) {
+            cancelAnimationFrame(miniDeck.recycleRaf);
+            miniDeck.recycleRaf = 0;
+          }
+          const sm = miniDeck.standbyMeta;
+          sm.seq += 1;
+          if (typeof sm.abort === "function") {
+            const fn = sm.abort;
+            sm.abort = null;
+            try {
+              fn();
+            } catch (_) {}
+          }
+          sm.seriesId = "";
+          sm.vid = "";
+          sm.preferredQuality = "";
+          sm.streamInfo = null;
+          sm.primed = false;
+          sm.loading = false;
+          sm.error = false;
+          if (unload) resetMiniVideoEl(standbyVideo);
+        }
+
+        function syncMiniSeekBar(v = video) {
+          if (!v) return;
+          const cur = v.currentTime || 0;
+          const dur = v.duration || 0;
+          timeCurEl.textContent = fmtTime(cur);
+          timeDurEl.textContent = fmtTime(dur);
+          if (!isSeeking) {
+            const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+            seekFill.style.width = `${pct}%`;
+            seekThumb.style.left = `${pct}%`;
+          }
+          if (v.buffered && v.buffered.length > 0 && dur > 0) {
+            const end = v.buffered.end(v.buffered.length - 1);
+            seekBuf.style.width = `${Math.max(0, Math.min(100, (end / dur) * 100))}%`;
+          } else {
+            seekBuf.style.width = "0%";
+          }
+        }
+
+        function swapMiniVideos(desiredMuted, desiredVolume, playbackRate) {
+          if (miniDeck.recycleRaf) {
+            cancelAnimationFrame(miniDeck.recycleRaf);
+            miniDeck.recycleRaf = 0;
+          }
+          const prev = video;
+          const next = standbyVideo;
+
+          next.muted = !!desiredMuted;
+          if (Number.isFinite(desiredVolume) && desiredVolume > 0 && desiredVolume <= 1) {
+            next.volume = desiredVolume;
+          }
+          next.playbackRate = playbackRate;
+
+          video = next;
+          standbyVideo = prev;
+          prev.id = "video-standby";
+          prev.classList.remove("is-active");
+          next.id = "video";
+          next.classList.add("is-active");
+
+          try {
+            prev.pause();
+            prev.muted = true;
+          } catch (_) {}
+
+          const oldEl = prev;
+          const expectedSeq = miniDeck.standbyMeta.seq;
+          miniDeck.recycleRaf = requestAnimationFrame(() => {
+            miniDeck.recycleRaf = 0;
+            if (oldEl === standbyVideo && miniDeck.standbyMeta.seq === expectedSeq) {
+              resetMiniVideoEl(oldEl);
+            }
+          });
+          return next;
+        }
+
+        function isMiniStandbyTracked(seriesId, vid, quality) {
+          const sm = miniDeck.standbyMeta;
+          return (
+            sm.seriesId === String(seriesId) &&
+            sm.vid === String(vid) &&
+            sm.preferredQuality === String(quality) &&
+            !sm.error &&
+            (sm.loading || !!sm.streamInfo)
+          );
+        }
+
+        async function preloadMiniNextEpisode() {
+          if (!state.seriesId || !state.episodes.length || miniDeck.abortTransition) return;
+          const nextEp = state.episodes[state.currentIndex + 1];
+          if (!nextEp || !nextEp.vid) return;
+
+          const sid = String(state.seriesId);
+          const nextVid = String(nextEp.vid);
+          const prefQ = state.preferredQuality;
+          if (isMiniStandbyTracked(sid, nextVid, prefQ)) return;
+
+          clearStandbyPreload({ unload: true });
+          const targetEl = standbyVideo;
+          const sm = miniDeck.standbyMeta;
+          const pSeq = ++sm.seq;
+          sm.seriesId = sid;
+          sm.vid = nextVid;
+          sm.preferredQuality = prefQ;
+          sm.loading = true;
+          sm.primed = false;
+          sm.error = false;
+
+          try {
+            const res = await invoke("prepare_episode_stream", {
+              seriesId: sid,
+              vid: nextVid,
+              quality: prefQ,
+            });
+            if (pSeq !== sm.seq || miniDeck.abortTransition || targetEl !== standbyVideo) return;
+            if (!res?.stream_url) {
+              sm.error = true;
+              sm.loading = false;
+              return;
+            }
+            sm.streamInfo = res;
+            let primeTimer = 0;
+            const detach = () => {
+              if (primeTimer) {
+                clearTimeout(primeTimer);
+                primeTimer = 0;
+              }
+              targetEl.removeEventListener("loadedmetadata", onMeta);
+              targetEl.removeEventListener("loadeddata", onData);
+              targetEl.removeEventListener("canplay", onCanPlay);
+              targetEl.removeEventListener("error", onErr);
+            };
+            const onMeta = () => {
+              if (pSeq !== sm.seq || targetEl !== standbyVideo) return;
+              if (targetEl.readyState >= 3) {
+                sm.primed = true;
+                sm.loading = false;
+                return;
+              }
+              primeTimer = setTimeout(() => {
+                primeTimer = 0;
+                if (pSeq !== sm.seq || targetEl !== standbyVideo || targetEl.readyState >= 3) return;
+                targetEl.muted = true;
+                const p = targetEl.play();
+                if (p && typeof p.then === "function") {
+                  p.then(() => {
+                    if (targetEl === video || pSeq !== sm.seq) return;
+                    try {
+                      targetEl.pause();
+                      if (targetEl.currentTime > 0.02) targetEl.currentTime = 0;
+                    } catch (_) {}
+                    sm.primed = true;
+                  }).catch(() => {});
+                }
+              }, 180);
+            };
+            const onData = () => {
+              if (pSeq !== sm.seq || targetEl !== standbyVideo) return;
+              sm.loading = false;
+              if (targetEl.readyState >= 3) sm.primed = true;
+            };
+            const onCanPlay = () => {
+              if (pSeq !== sm.seq || targetEl !== standbyVideo) return;
+              sm.loading = false;
+              sm.primed = true;
+              detach();
+            };
+            const onErr = () => {
+              if (pSeq !== sm.seq || targetEl !== standbyVideo) return;
+              detach();
+              sm.error = true;
+              sm.loading = false;
+              sm.streamInfo = null;
+              resetMiniVideoEl(targetEl);
+            };
+            sm.abort = detach;
+            targetEl.addEventListener("loadedmetadata", onMeta);
+            targetEl.addEventListener("loadeddata", onData);
+            targetEl.addEventListener("canplay", onCanPlay);
+            targetEl.addEventListener("error", onErr);
+            targetEl.muted = true;
+            targetEl.preload = "auto";
+            targetEl.src = res.stream_url;
+            targetEl.load();
+          } catch (_) {
+            if (pSeq === sm.seq) {
+              sm.error = true;
+              sm.loading = false;
+            }
+          }
+        }
+
+        function scheduleMiniPreload(delayMs = 1200) {
+          clearMiniPreloadTimer();
+          if (!state.seriesId || !state.episodes.length) return;
+          const nextEp = state.episodes[state.currentIndex + 1];
+          if (!nextEp || !nextEp.vid) return;
+          if (isMiniStandbyTracked(state.seriesId, nextEp.vid, state.preferredQuality)) return;
+          if (delayMs <= 0) {
+            preloadMiniNextEpisode();
+            return;
+          }
+          miniDeck.preloadTimer = setTimeout(() => {
+            miniDeck.preloadTimer = 0;
+            preloadMiniNextEpisode();
+          }, delayMs);
+        }
+
+        function maybeTriggerMiniPreload(el) {
+          if (!el || !state.seriesId || miniDeck.abortTransition) return;
+          const nextEp = state.episodes[state.currentIndex + 1];
+          if (!nextEp || !nextEp.vid) return;
+          if (isMiniStandbyTracked(state.seriesId, nextEp.vid, state.preferredQuality)) return;
+          const dur = el.duration || 0;
+          const cur = el.currentTime || 0;
+          let bufferedEnd = 0;
+          if (el.buffered && el.buffered.length > 0) {
+            bufferedEnd = el.buffered.end(el.buffered.length - 1);
+          }
+          if ((dur > 0 && bufferedEnd >= dur - 1.5) || (dur > 0 && (cur >= dur * 0.3 || dur - cur <= 15))) {
+            scheduleMiniPreload(0);
+          }
+        }
+
+        async function playEpisode(index, { resumeTime = 0, autoPlay = true, forceReload = false } = {}) {
           if (!state.episodes.length) return;
           if (index < 0) {
             showToast("已经是第 1 集了");
@@ -1259,6 +1570,9 @@
           }
 
           syncProgress(true);
+          cancelMiniTransition();
+          clearMiniPreloadTimer();
+
           const seq = ++state.requestSeq;
           state.currentIndex = index;
           const ep = state.episodes[index];
@@ -1267,11 +1581,114 @@
 
           highlightDrawer();
           syncButtons();
-          setStatus(true, `正在加载第 ${ep.vid_index} 集...`, false);
 
+          const desiredMuted = !!video.muted;
+          const desiredVolume =
+            Number.isFinite(video.volume) && video.volume > 0 ? video.volume : readSavedVolume();
+
+          const applyMeta = (res) => {
+            state.activeQuality = String(res?.quality || "").toLowerCase();
+            state.availableQualities = Array.isArray(res?.available_qualities)
+              ? res.available_qualities
+              : [];
+            syncButtons();
+          };
+
+          const kickPrefetch = () => {
+            const nextVids = [nextEp?.vid, nextEp2?.vid].filter(Boolean).map(String);
+            if (!nextVids.length) return;
+            invoke("prefetch_episodes", {
+              seriesId: String(state.seriesId),
+              currentVid: String(ep.vid),
+              quality: state.preferredQuality,
+              nextVids,
+            }).catch(() => {});
+          };
+
+          const promoteAndPlay = (res, { triggerPrefetch = false, preloadDelay = 500 } = {}) => {
+            clearMiniStatusTimer();
+            setStatus(false);
+            if (res) applyMeta(res);
+            if (resumeTime <= 1 && standbyVideo.currentTime > 0.08) {
+              try {
+                standbyVideo.currentTime = 0;
+              } catch (_) {}
+            }
+            const promoted = swapMiniVideos(desiredMuted, desiredVolume, state.playbackRate);
+            applyOrientation();
+            syncMiniSeekBar(promoted);
+            if (autoPlay) {
+              promoted.play().catch(() => syncButtons());
+            } else {
+              promoted.pause();
+            }
+            syncButtons();
+            syncProgress(true);
+            if (triggerPrefetch) kickPrefetch();
+            scheduleMiniPreload(preloadDelay);
+          };
+
+          const sm = miniDeck.standbyMeta;
+          const standbyMatches =
+            !forceReload &&
+            resumeTime <= 1 &&
+            sm.seriesId === String(state.seriesId) &&
+            sm.vid === String(ep.vid) &&
+            sm.preferredQuality === state.preferredQuality &&
+            !!sm.streamInfo &&
+            !sm.error &&
+            !!standbyVideo.getAttribute("src");
+
+          // Fast Path 1: standby already has frame 0 decoded -> instant synchronous swap!
+          if (standbyMatches && standbyVideo.readyState >= 2) {
+            const res = sm.streamInfo;
+            clearStandbyPreload({ unload: false });
+            promoteAndPlay(res, { triggerPrefetch: true, preloadDelay: 350 });
+            return;
+          }
+
+          // Fast Path 2: standby already loading target episode -> freeze current frame until ready
+          if (standbyMatches) {
+            const res = sm.streamInfo;
+            clearStandbyPreload({ unload: false });
+            applyMeta(res);
+            video.pause();
+            scheduleMiniStatus(`正在加载第 ${ep.vid_index} 集...`, 280);
+            const targetEl = standbyVideo;
+            let fallbackTimer = 0;
+            const onReady = () => {
+              if (seq !== state.requestSeq) return;
+              cancelMiniTransition();
+              promoteAndPlay(res, { triggerPrefetch: true, preloadDelay: 450 });
+            };
+            const onFail = () => {
+              if (seq !== state.requestSeq) return;
+              cancelMiniTransition();
+              resetMiniVideoEl(targetEl);
+              playEpisode(index, { resumeTime, autoPlay, forceReload: true });
+            };
+            miniDeck.abortTransition = () => {
+              if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = 0;
+              }
+              targetEl.removeEventListener("loadeddata", onReady);
+              targetEl.removeEventListener("canplay", onReady);
+              targetEl.removeEventListener("error", onFail);
+            };
+            targetEl.addEventListener("loadeddata", onReady, { once: true });
+            targetEl.addEventListener("canplay", onReady, { once: true });
+            targetEl.addEventListener("error", onFail, { once: true });
+            if (targetEl.readyState >= 2) onReady();
+            else if (targetEl.readyState >= 1) fallbackTimer = setTimeout(onReady, 150);
+            return;
+          }
+
+          // Path 3: Cold / seek / quality-change switch -> keep previous frame visible, swap on ready
+          clearStandbyPreload({ unload: true });
+          const hasActiveFrame = !!(video.getAttribute("src") && video.readyState >= 2);
           video.pause();
-          video.removeAttribute("src");
-          video.load();
+          scheduleMiniStatus(`正在加载第 ${ep.vid_index} 集...`, hasActiveFrame ? 280 : 0);
 
           try {
             const res = await invoke("resolve_episode_stream", {
@@ -1283,45 +1700,84 @@
             });
             if (seq !== state.requestSeq) return;
 
-            state.activeQuality = String(res?.quality || "").toLowerCase();
-            state.availableQualities = Array.isArray(res?.available_qualities)
-              ? res.available_qualities
-              : [];
-            syncButtons();
-
+            applyMeta(res);
             if (!res?.stream_url) {
               throw new Error("未返回有效播放流");
             }
 
-            const bustUrl = `${res.stream_url}&_m=${seq}`;
-            video.playbackRate = state.playbackRate;
+            const targetEl = standbyVideo;
+            const targetUrl = forceReload ? `${res.stream_url}&_m=${seq}` : res.stream_url;
+            targetEl.muted = true;
+            targetEl.preload = "auto";
+            targetEl.playbackRate = state.playbackRate;
 
-            const onMeta = () => {
+            let seekRequested = false;
+            let fallbackTimer = 0;
+            const finishSwap = () => {
               if (seq !== state.requestSeq) return;
-              video.playbackRate = state.playbackRate;
-              applyOrientation();
-              const shouldSeek =
-                resumeTime > 1 && Number.isFinite(video.duration) && resumeTime < video.duration - 1;
-              if (shouldSeek) {
-                const onSeeked = () => {
-                  if (seq !== state.requestSeq) return;
-                  setStatus(false);
-                  if (autoPlay) video.play().catch(() => {});
-                  else video.pause();
-                };
-                video.addEventListener("seeked", onSeeked, { once: true });
-                video.currentTime = resumeTime;
+              cancelMiniTransition();
+              promoteAndPlay(res, { triggerPrefetch: false, preloadDelay: 1200 });
+            };
+            const waitFrameOrSwap = () => {
+              if (targetEl.readyState >= 2) {
+                finishSwap();
               } else {
-                setStatus(false);
-                if (autoPlay) video.play().catch(() => {});
-                else video.pause();
+                targetEl.addEventListener("loadeddata", onFrameReady, { once: true });
+                targetEl.addEventListener("canplay", onFrameReady, { once: true });
+                if (!fallbackTimer) {
+                  fallbackTimer = setTimeout(() => {
+                    fallbackTimer = 0;
+                    onFrameReady();
+                  }, 150);
+                }
               }
             };
-            video.addEventListener("loadedmetadata", onMeta, { once: true });
-            video.src = bustUrl;
-            video.load();
+            const onFrameReady = () => {
+              if (seq !== state.requestSeq || seekRequested) return;
+              finishSwap();
+            };
+            const onSeeked = () => {
+              if (seq !== state.requestSeq) return;
+              seekRequested = false;
+              waitFrameOrSwap();
+            };
+            const onMeta = () => {
+              if (seq !== state.requestSeq) return;
+              targetEl.playbackRate = state.playbackRate;
+              const shouldSeek =
+                resumeTime > 1 && Number.isFinite(targetEl.duration) && resumeTime < targetEl.duration - 1;
+              if (shouldSeek) {
+                seekRequested = true;
+                targetEl.addEventListener("seeked", onSeeked, { once: true });
+                targetEl.currentTime = resumeTime;
+              } else {
+                waitFrameOrSwap();
+              }
+            };
+            const onErr = () => {
+              if (seq !== state.requestSeq) return;
+              cancelMiniTransition();
+              resetMiniVideoEl(targetEl);
+              setStatus(true, "视频播放失败，请重试或切换清晰度", true);
+            };
+            miniDeck.abortTransition = () => {
+              if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = 0;
+              }
+              targetEl.removeEventListener("loadedmetadata", onMeta);
+              targetEl.removeEventListener("loadeddata", onFrameReady);
+              targetEl.removeEventListener("canplay", onFrameReady);
+              targetEl.removeEventListener("seeked", onSeeked);
+              targetEl.removeEventListener("error", onErr);
+            };
+            targetEl.addEventListener("loadedmetadata", onMeta, { once: true });
+            targetEl.addEventListener("error", onErr, { once: true });
+            targetEl.src = targetUrl;
+            targetEl.load();
           } catch (err) {
             if (seq !== state.requestSeq) return;
+            cancelMiniTransition();
             const msg = typeof err === "string" ? err : err?.message || "加载失败";
             setStatus(true, `第 ${ep.vid_index} 集失败：${msg}`, true);
           }
@@ -1337,6 +1793,9 @@
 
         async function loadSession(session) {
           if (!session || !session.series_id) return;
+          cancelMiniTransition();
+          clearStandbyPreload({ unload: true });
+          resetMiniVideoEl(video);
           state.sessionId = Number(session.session_id) || state.sessionId;
           state.seriesId = String(session.series_id);
           state.seriesTitle = session.series_title || "红果短剧";
@@ -1420,52 +1879,68 @@
           showToast(`倍速 ${state.playbackRate}x`);
         }
 
-        // Video events
-        video.addEventListener("play", syncButtons);
-        video.addEventListener("pause", () => {
-          syncButtons();
-          syncProgress(true);
-        });
-        video.addEventListener("playing", () => {
-          setStatus(false);
-          syncProgress(true);
-        });
-        video.addEventListener("canplay", () => {
-          if (video.getAttribute("src")) setStatus(false);
-        });
-        video.addEventListener("seeked", () => {
-          if (video.getAttribute("src")) setStatus(false);
-          syncProgress(true);
-        });
-        video.addEventListener("loadedmetadata", () => {
-          timeDurEl.textContent = fmtTime(video.duration);
-          applyOrientation();
-        });
-        video.addEventListener("error", () => {
-          if (!video.getAttribute("src")) return;
-          setStatus(true, "视频播放失败，请重试或切换清晰度", true);
-        });
-        video.addEventListener("ended", () => {
-          if (state.autoNext) {
-            playEpisode(state.currentIndex + 1, { resumeTime: 0, autoPlay: true });
-          }
-        });
-        video.addEventListener("timeupdate", () => {
-          const cur = video.currentTime || 0;
-          const dur = video.duration || 0;
-          timeCurEl.textContent = fmtTime(cur);
-          timeDurEl.textContent = fmtTime(dur);
-          if (!isSeeking && dur > 0) {
-            const pct = Math.max(0, Math.min(100, (cur / dur) * 100));
-            seekFill.style.width = `${pct}%`;
-            seekThumb.style.left = `${pct}%`;
-          }
-          if (video.buffered && video.buffered.length > 0 && dur > 0) {
-            const end = video.buffered.end(video.buffered.length - 1);
-            seekBuf.style.width = `${Math.max(0, Math.min(100, (end / dur) * 100))}%`;
-          }
-          syncProgress(false);
-        });
+        // Video events (bound to both active & standby elements, filtered by active reference)
+        function bindMiniVideoEvents(el) {
+          el.addEventListener("play", () => {
+            if (el !== video) return;
+            syncButtons();
+          });
+          el.addEventListener("pause", () => {
+            if (el !== video) return;
+            syncButtons();
+            syncProgress(true);
+          });
+          el.addEventListener("playing", () => {
+            if (el !== video) return;
+            clearMiniStatusTimer();
+            setStatus(false);
+            syncProgress(true);
+            scheduleMiniPreload(1800);
+          });
+          el.addEventListener("canplay", () => {
+            if (el !== video) return;
+            if (el.getAttribute("src")) {
+              clearMiniStatusTimer();
+              setStatus(false);
+            }
+          });
+          el.addEventListener("canplaythrough", () => {
+            if (el !== video) return;
+            scheduleMiniPreload(350);
+          });
+          el.addEventListener("seeked", () => {
+            if (el !== video) return;
+            if (el.getAttribute("src")) {
+              clearMiniStatusTimer();
+              setStatus(false);
+            }
+            syncProgress(true);
+          });
+          el.addEventListener("loadedmetadata", () => {
+            if (el !== video) return;
+            timeDurEl.textContent = fmtTime(el.duration);
+            applyOrientation();
+          });
+          el.addEventListener("error", () => {
+            if (el !== video || !el.getAttribute("src")) return;
+            clearMiniStatusTimer();
+            setStatus(true, "视频播放失败，请重试或切换清晰度", true);
+          });
+          el.addEventListener("ended", () => {
+            if (el !== video) return;
+            if (state.autoNext) {
+              playEpisode(state.currentIndex + 1, { resumeTime: 0, autoPlay: true });
+            }
+          });
+          el.addEventListener("timeupdate", () => {
+            if (el !== video) return;
+            syncMiniSeekBar(el);
+            maybeTriggerMiniPreload(el);
+            syncProgress(false);
+          });
+        }
+        bindMiniVideoEvents(videoA);
+        bindMiniVideoEvents(videoB);
 
         // Seek bar hover timestamp + interaction
         let isSeeking = false;
@@ -1620,7 +2095,9 @@
           setOrientMode(btn.dataset.orient);
         });
         closeBtn.addEventListener("click", closeMini);
-        retryBtn.addEventListener("click", () => playEpisode(state.currentIndex, { autoPlay: true }));
+        retryBtn.addEventListener("click", () =>
+          playEpisode(state.currentIndex, { autoPlay: true, forceReload: true })
+        );
 
         prevBtn.addEventListener("click", () => playEpisode(state.currentIndex - 1, { autoPlay: true }));
         playBtn.addEventListener("click", togglePlay);

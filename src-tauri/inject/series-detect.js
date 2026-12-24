@@ -335,7 +335,7 @@ export function detectCurrentSeriesId() {
 
   // 3. Currently playing (or visible) web <video> element and its local ancestors
   const webVideos = Array.from(document.querySelectorAll("video")).filter(
-    (v) => v.id !== "hg-native-video" && isElementVisible(v)
+    (v) => !v.classList.contains("hg-native-video") && isElementVisible(v)
   );
   const activeVideo =
     webVideos.find((v) => !v.paused && !v.ended && v.readyState > 1) ||

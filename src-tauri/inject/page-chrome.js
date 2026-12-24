@@ -22,7 +22,7 @@ export function isRecommendFeedPage() {
   if (getVisibleActiveFeedSlide() || getVisibleFeedContainer()) return true;
   const videos = document.querySelectorAll("video");
   for (const v of videos) {
-    if (v.id !== "hg-native-video" && isElementVisible(v)) {
+    if (!v.classList.contains("hg-native-video") && isElementVisible(v)) {
       return true;
     }
   }
@@ -108,7 +108,7 @@ export function syncRecommendHint() {
 export function silenceUnderlyingWebVideos() {
   if (!fullPlayer.open) return;
   document.querySelectorAll("video").forEach((v) => {
-    if (v.id !== "hg-native-video" && !v.paused) {
+    if (!v.classList.contains("hg-native-video") && !v.paused) {
       try {
         v.pause();
         v.muted = true;

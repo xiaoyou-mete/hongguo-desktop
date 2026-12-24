@@ -13,8 +13,10 @@ import { dmStopLoop } from "./danmaku.js";
 import { readProgressMap, saveSeriesProgress } from "./progress.js";
 import { detectCurrentSeriesId } from "./series-detect.js";
 import {
+  clearStandbyPreload,
   openFullPlayer,
   playFullEpisodeByIndex,
+  scheduleStandbyPreload,
   setFullPlayerStatus,
   syncFullPlayerHeaderButtons,
 } from "./full-player.js";
@@ -72,6 +74,7 @@ export function syncLocalProgress(update) {
 
 export function pauseForMini() {
   dmStopLoop();
+  clearStandbyPreload({ unload: true });
   document.querySelectorAll("video").forEach((v) => {
     try {
       v.pause();
@@ -174,6 +177,7 @@ export async function resumeFromMini(update, openIfClosed = false) {
     }
     setFullPlayerStatus(false);
     video.play().catch(() => {});
+    scheduleStandbyPreload(600);
     return;
   }
 

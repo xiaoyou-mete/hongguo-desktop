@@ -34,6 +34,349 @@ import { toggleHelpModal } from "./help-modal.js";
 import { requestOpenMini } from "./mini-bridge.js";
 import { syncHistoryFab } from "./page-chrome.js";
 
+// ---- 双 <video> 无缝连播切换引擎 ----
+const videoDeck = {
+  active: null,
+  standby: null,
+  syncUi: null,
+  syncSeekBar: null,
+  statusTimer: 0,
+  preloadTimer: 0,
+  recycleRaf: 0,
+  abortTransition: null,
+  standbyMeta: {
+    seq: 0,
+    seriesId: "",
+    vid: "",
+    preferredQuality: "",
+    streamInfo: null,
+    primed: false,
+    loading: false,
+    error: false,
+    abort: null,
+  },
+};
+
+function getActiveVideoEl() {
+  return videoDeck.active || document.getElementById("hg-native-video");
+}
+
+function getStandbyVideoEl() {
+  return videoDeck.standby || document.getElementById("hg-native-video-standby");
+}
+
+function clearStatusTimer() {
+  if (videoDeck.statusTimer) {
+    clearTimeout(videoDeck.statusTimer);
+    videoDeck.statusTimer = 0;
+  }
+}
+
+function clearPreloadTimer() {
+  if (videoDeck.preloadTimer) {
+    clearTimeout(videoDeck.preloadTimer);
+    videoDeck.preloadTimer = 0;
+  }
+}
+
+function scheduleStatusOverlay(message, delayMs = 260) {
+  clearStatusTimer();
+  if (delayMs <= 0) {
+    setFullPlayerStatus(true, message, false);
+    return;
+  }
+  videoDeck.statusTimer = setTimeout(() => {
+    videoDeck.statusTimer = 0;
+    if (fullPlayer.open) {
+      setFullPlayerStatus(true, message, false);
+    }
+  }, delayMs);
+}
+
+function resetVideoElement(el) {
+  if (!el) return;
+  try {
+    el.pause();
+    if (el !== videoDeck.active) {
+      el.muted = true;
+    }
+    el.removeAttribute("src");
+    el.load();
+  } catch (_) {}
+}
+
+function cancelActiveTransition() {
+  if (typeof videoDeck.abortTransition === "function") {
+    const fn = videoDeck.abortTransition;
+    videoDeck.abortTransition = null;
+    try {
+      fn();
+    } catch (_) {}
+  }
+  clearStatusTimer();
+}
+
+export function clearStandbyPreload({ unload = true } = {}) {
+  clearPreloadTimer();
+  if (videoDeck.recycleRaf) {
+    cancelAnimationFrame(videoDeck.recycleRaf);
+    videoDeck.recycleRaf = 0;
+  }
+  const sm = videoDeck.standbyMeta;
+  sm.seq += 1;
+  if (typeof sm.abort === "function") {
+    const fn = sm.abort;
+    sm.abort = null;
+    try {
+      fn();
+    } catch (_) {}
+  }
+  sm.seriesId = "";
+  sm.vid = "";
+  sm.preferredQuality = "";
+  sm.streamInfo = null;
+  sm.primed = false;
+  sm.loading = false;
+  sm.error = false;
+  if (unload) {
+    resetVideoElement(getStandbyVideoEl());
+  }
+}
+
+function swapDeckVideos(desiredMuted, desiredVolume, playbackRate, { recycleOld = true } = {}) {
+  if (videoDeck.recycleRaf) {
+    cancelAnimationFrame(videoDeck.recycleRaf);
+    videoDeck.recycleRaf = 0;
+  }
+  const prev = getActiveVideoEl();
+  const next = getStandbyVideoEl();
+  if (!prev || !next) return prev;
+
+  // Configure `next` before promoting so `volumechange` doesn't race and `prev`'s
+  // subsequent pause/mute events are ignored once `prev` becomes standby.
+  next.muted = !!desiredMuted;
+  if (Number.isFinite(desiredVolume) && desiredVolume > 0 && desiredVolume <= 1) {
+    next.volume = desiredVolume;
+  }
+  next.playbackRate = playbackRate;
+
+  videoDeck.active = next;
+  videoDeck.standby = prev;
+  prev.id = "hg-native-video-standby";
+  prev.classList.remove("is-active");
+  next.id = "hg-native-video";
+  next.classList.add("is-active");
+
+  try {
+    prev.pause();
+    prev.muted = true;
+  } catch (_) {}
+
+  if (recycleOld) {
+    const oldEl = prev;
+    const expectedStandbySeq = videoDeck.standbyMeta.seq;
+    videoDeck.recycleRaf = requestAnimationFrame(() => {
+      videoDeck.recycleRaf = 0;
+      if (oldEl === videoDeck.standby && videoDeck.standbyMeta.seq === expectedStandbySeq) {
+        resetVideoElement(oldEl);
+      }
+    });
+  }
+
+  return next;
+}
+
+function applyResolvedStreamMeta(res) {
+  fullPlayer.activeQuality = String(res?.quality || "").toLowerCase();
+  fullPlayer.availableQualities = Array.isArray(res?.available_qualities) ? res.available_qualities : [];
+  syncFullPlayerHeaderButtons();
+
+  const codecTag = document.getElementById("hg-fp-codec-tag");
+  const codecLabel = String(res?.codec || "mp4").toUpperCase();
+  const qualityLabel = String(
+    res?.quality || (res?.height ? `${Math.min(res.width || 0, res.height)}p` : "HD")
+  ).toUpperCase();
+  if (codecTag) codecTag.textContent = `${qualityLabel} · ${codecLabel} 硬解`;
+}
+
+function isStandbyReadyOrLoadingFor(seriesId, vid, quality) {
+  const sm = videoDeck.standbyMeta;
+  return (
+    sm.seriesId === String(seriesId) &&
+    sm.vid === String(vid) &&
+    sm.preferredQuality === String(quality) &&
+    !sm.error &&
+    (sm.loading || !!sm.streamInfo)
+  );
+}
+
+async function preloadNextEpisodeInStandby() {
+  if (!fullPlayer.open || desktopState.mini_mode || !fullPlayer.seriesId || !fullPlayer.episodes.length) return;
+  if (videoDeck.abortTransition) return;
+
+  const nextEp = fullPlayer.episodes[fullPlayer.currentIndex + 1];
+  if (!nextEp || !nextEp.vid) return;
+
+  const sid = String(fullPlayer.seriesId);
+  const nextVid = String(nextEp.vid);
+  const prefQ = fullPlayer.preferredQuality;
+  if (isStandbyReadyOrLoadingFor(sid, nextVid, prefQ)) return;
+
+  const standby = getStandbyVideoEl();
+  if (!standby) return;
+
+  clearStandbyPreload({ unload: true });
+  const sm = videoDeck.standbyMeta;
+  const pSeq = ++sm.seq;
+  sm.seriesId = sid;
+  sm.vid = nextVid;
+  sm.preferredQuality = prefQ;
+  sm.loading = true;
+  sm.primed = false;
+  sm.error = false;
+
+  // Warm next episode's danmaku in Rust's in-memory cache while video preloads.
+  if (danmakuState.settings.enabled && !desktopState.mini_mode) {
+    invoke("fetch_episode_danmaku", { seriesId: sid, vid: nextVid, fresh: false }).catch(() => {});
+  }
+
+  try {
+    const res = await invoke("prepare_episode_stream", {
+      seriesId: sid,
+      vid: nextVid,
+      quality: prefQ,
+    });
+    if (
+      pSeq !== sm.seq ||
+      !fullPlayer.open ||
+      desktopState.mini_mode ||
+      videoDeck.abortTransition ||
+      standby !== videoDeck.standby
+    ) {
+      return;
+    }
+    if (!res?.stream_url) {
+      sm.error = true;
+      sm.loading = false;
+      return;
+    }
+
+    sm.streamInfo = res;
+    let primeTimer = 0;
+
+    const detach = () => {
+      if (primeTimer) {
+        clearTimeout(primeTimer);
+        primeTimer = 0;
+      }
+      standby.removeEventListener("loadedmetadata", onMeta);
+      standby.removeEventListener("loadeddata", onData);
+      standby.removeEventListener("canplay", onCanPlay);
+      standby.removeEventListener("error", onErr);
+    };
+
+    const onMeta = () => {
+      if (pSeq !== sm.seq || standby !== videoDeck.standby) return;
+      if (standby.readyState >= 3) {
+        sm.primed = true;
+        sm.loading = false;
+        return;
+      }
+      // On WKWebView / Safari, preload="auto" occasionally stops at HAVE_METADATA until
+      // a muted play/pause nudge warms the VideoToolbox hardware decoder and frame 0.
+      primeTimer = setTimeout(() => {
+        primeTimer = 0;
+        if (pSeq !== sm.seq || standby !== videoDeck.standby || standby.readyState >= 3) return;
+        standby.muted = true;
+        const p = standby.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            if (standby === videoDeck.active || pSeq !== sm.seq) return;
+            try {
+              standby.pause();
+              if (standby.currentTime > 0.02) standby.currentTime = 0;
+            } catch (_) {}
+            sm.primed = true;
+          }).catch(() => {});
+        }
+      }, 180);
+    };
+
+    const onData = () => {
+      if (pSeq !== sm.seq || standby !== videoDeck.standby) return;
+      sm.loading = false;
+      if (standby.readyState >= 3) sm.primed = true;
+    };
+
+    const onCanPlay = () => {
+      if (pSeq !== sm.seq || standby !== videoDeck.standby) return;
+      sm.loading = false;
+      sm.primed = true;
+      detach();
+    };
+
+    const onErr = () => {
+      if (pSeq !== sm.seq || standby !== videoDeck.standby) return;
+      detach();
+      sm.error = true;
+      sm.loading = false;
+      sm.streamInfo = null;
+      resetVideoElement(standby);
+    };
+
+    sm.abort = detach;
+    standby.addEventListener("loadedmetadata", onMeta);
+    standby.addEventListener("loadeddata", onData);
+    standby.addEventListener("canplay", onCanPlay);
+    standby.addEventListener("error", onErr);
+    standby.muted = true;
+    standby.preload = "auto";
+    standby.src = res.stream_url;
+    standby.load();
+  } catch (_) {
+    if (pSeq === sm.seq) {
+      sm.error = true;
+      sm.loading = false;
+    }
+  }
+}
+
+export function scheduleStandbyPreload(delayMs = 1200) {
+  clearPreloadTimer();
+  if (!fullPlayer.open || desktopState.mini_mode || !fullPlayer.seriesId || !fullPlayer.episodes.length) return;
+  const nextEp = fullPlayer.episodes[fullPlayer.currentIndex + 1];
+  if (!nextEp || !nextEp.vid) return;
+  if (isStandbyReadyOrLoadingFor(fullPlayer.seriesId, nextEp.vid, fullPlayer.preferredQuality)) return;
+
+  if (delayMs <= 0) {
+    preloadNextEpisodeInStandby();
+    return;
+  }
+  videoDeck.preloadTimer = setTimeout(() => {
+    videoDeck.preloadTimer = 0;
+    preloadNextEpisodeInStandby();
+  }, delayMs);
+}
+
+function maybeTriggerStandbyPreload(activeEl) {
+  if (!activeEl || !fullPlayer.open || desktopState.mini_mode || videoDeck.abortTransition) return;
+  const nextEp = fullPlayer.episodes[fullPlayer.currentIndex + 1];
+  if (!nextEp || !nextEp.vid) return;
+  if (isStandbyReadyOrLoadingFor(fullPlayer.seriesId, nextEp.vid, fullPlayer.preferredQuality)) return;
+
+  const dur = activeEl.duration || 0;
+  const cur = activeEl.currentTime || 0;
+  let bufferedEnd = 0;
+  if (activeEl.buffered && activeEl.buffered.length > 0) {
+    bufferedEnd = activeEl.buffered.end(activeEl.buffered.length - 1);
+  }
+  const fullyBuffered = dur > 0 && bufferedEnd >= dur - 1.5;
+  const nearEndOrPastThird = dur > 0 && (cur >= dur * 0.3 || dur - cur <= 15);
+  if (fullyBuffered || nearEndOrPastThird) {
+    scheduleStandbyPreload(0);
+  }
+}
+
 export function ensureFullPlayerOverlay() {
   let overlay = document.getElementById("hg-full-player-overlay");
   if (overlay || !document.body) return overlay;
@@ -59,7 +402,8 @@ export function ensureFullPlayerOverlay() {
         <button class="hg-fp-btn" id="hg-fp-close" type="button" title="返回官网 (Esc)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
-        <video id="hg-native-video" playsinline autoplay muted disablepictureinpicture></video>
+        <video id="hg-native-video" class="hg-native-video is-active" playsinline muted preload="auto" disablepictureinpicture></video>
+        <video id="hg-native-video-standby" class="hg-native-video" playsinline muted preload="auto" disablepictureinpicture></video>
         <div id="hg-fp-danmaku" class="hg-fp-danmaku" aria-hidden="true"></div>
         <div id="hg-fp-mini-placeholder">
           <div class="hg-mini-ph-icon">
@@ -214,7 +558,11 @@ export function ensureFullPlayerOverlay() {
     </div>
   `;
 
-  const video = overlay.querySelector("#hg-native-video");
+  const videoA = overlay.querySelector("#hg-native-video");
+  const videoB = overlay.querySelector("#hg-native-video-standby");
+  videoDeck.active = videoA;
+  videoDeck.standby = videoB;
+
   const FP_SVG = {
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
     pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
@@ -242,9 +590,13 @@ export function ensureFullPlayerOverlay() {
   const fpSeekFill = overlay.querySelector("#hg-fp-seek-fill");
   const fpSeekThumb = overlay.querySelector("#hg-fp-seek-thumb");
 
+  let fpSeeking = false;
+
   const syncFpPlaybackUi = () => {
-    if (fpPlayBtn) fpPlayBtn.innerHTML = video.paused ? FP_SVG.play : FP_SVG.pause;
-    const eff = video.muted ? 0 : Math.max(0, Math.min(1, video.volume || 0));
+    const v = getActiveVideoEl();
+    if (!v) return;
+    if (fpPlayBtn) fpPlayBtn.innerHTML = v.paused ? FP_SVG.play : FP_SVG.pause;
+    const eff = v.muted ? 0 : Math.max(0, Math.min(1, v.volume || 0));
     const pct = Math.round(eff * 100);
     if (fpMuteBtn) {
       fpMuteBtn.innerHTML = eff === 0 ? FP_SVG.volMute : eff < 0.5 ? FP_SVG.volLow : FP_SVG.volHigh;
@@ -254,104 +606,147 @@ export function ensureFullPlayerOverlay() {
     if (fpVolThumb) fpVolThumb.style.bottom = `${pct}%`;
   };
 
-  video.muted = readSavedMuted();
-  video.volume = readSavedVolume();
-  syncFpPlaybackUi();
-
-  video.addEventListener("click", () => {
-    if (video.paused) video.play().catch(() => {});
-    else video.pause();
-  });
-  video.addEventListener("dblclick", () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else overlay.requestFullscreen?.().catch(() => {});
-  });
-  video.addEventListener("play", () => {
-    syncFpPlaybackUi();
-    dmStartLoop();
-  });
-  video.addEventListener("volumechange", () => {
-    saveAudioPrefs(video.muted, video.volume);
-    syncFpPlaybackUi();
-  });
-  video.addEventListener("ended", () => {
-    dmStopLoop();
-    if (fullPlayer.open && fullPlayer.autoNext) {
-      playFullEpisodeByIndex(fullPlayer.currentIndex + 1);
-    }
-  });
-  let fpSeeking = false;
-  video.addEventListener("loadedmetadata", () => {
-    if (fpTimeDur) fpTimeDur.textContent = fpFmtTime(video.duration);
-  });
-  video.addEventListener("timeupdate", () => {
-    if (!fullPlayer.open || !fullPlayer.seriesId) return;
-    const cur = video.currentTime || 0;
-    const dur = video.duration || 0;
+  const syncFpSeekBar = (v = getActiveVideoEl()) => {
+    if (!v) return;
+    const cur = v.currentTime || 0;
+    const dur = v.duration || 0;
     if (fpTimeCur) fpTimeCur.textContent = fpFmtTime(cur);
     if (fpTimeDur) fpTimeDur.textContent = fpFmtTime(dur);
-    if (!fpSeeking && dur > 0) {
-      const pct = Math.max(0, Math.min(100, (cur / dur) * 100));
+    if (!fpSeeking) {
+      const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
       if (fpSeekFill) fpSeekFill.style.width = `${pct}%`;
       if (fpSeekThumb) fpSeekThumb.style.left = `${pct}%`;
     }
-    if (video.buffered && video.buffered.length > 0 && dur > 0 && fpSeekBuf) {
-      const end = video.buffered.end(video.buffered.length - 1);
-      fpSeekBuf.style.width = `${Math.max(0, Math.min(100, (end / dur) * 100))}%`;
-    }
-    const now = Date.now();
-    if (now - fullPlayer.lastProgressSavedAt >= 3000) {
-      fullPlayer.lastProgressSavedAt = now;
-      const ep = fullPlayer.episodes[fullPlayer.currentIndex];
-      if (ep && Number.isFinite(video.currentTime) && video.currentTime > 1) {
-        saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, video.currentTime, {
-          duration: video.duration,
-        });
+    if (fpSeekBuf) {
+      if (v.buffered && v.buffered.length > 0 && dur > 0) {
+        const end = v.buffered.end(v.buffered.length - 1);
+        fpSeekBuf.style.width = `${Math.max(0, Math.min(100, (end / dur) * 100))}%`;
+      } else {
+        fpSeekBuf.style.width = "0%";
       }
     }
-    reportCloudProgress(false);
-  });
-  video.addEventListener("pause", () => {
-    syncFpPlaybackUi();
-    dmStopLoop();
-    if (fullPlayer.open) reportCloudProgress(true);
-  });
-  video.addEventListener("playing", () => {
-    setFullPlayerStatus(false);
-    dmStartLoop();
-  });
-  video.addEventListener("canplay", () => {
-    if (fullPlayer.open && video.getAttribute("src")) {
+  };
+
+  videoDeck.syncUi = syncFpPlaybackUi;
+  videoDeck.syncSeekBar = syncFpSeekBar;
+
+  videoA.muted = readSavedMuted();
+  videoA.volume = readSavedVolume();
+  videoB.muted = true;
+  videoB.volume = readSavedVolume();
+  syncFpPlaybackUi();
+
+  const bindDeckVideoEvents = (el) => {
+    el.addEventListener("click", () => {
+      if (el !== videoDeck.active) return;
+      if (el.paused) el.play().catch(() => {});
+      else el.pause();
+    });
+    el.addEventListener("dblclick", () => {
+      if (el !== videoDeck.active) return;
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else overlay.requestFullscreen?.().catch(() => {});
+    });
+    el.addEventListener("play", () => {
+      if (el !== videoDeck.active) return;
+      syncFpPlaybackUi();
+      dmStartLoop();
+    });
+    el.addEventListener("volumechange", () => {
+      if (el !== videoDeck.active || !fullPlayer.open) return;
+      saveAudioPrefs(el.muted, el.volume);
+      syncFpPlaybackUi();
+    });
+    el.addEventListener("ended", () => {
+      if (el !== videoDeck.active) return;
+      dmStopLoop();
+      if (fullPlayer.open && fullPlayer.autoNext) {
+        playFullEpisodeByIndex(fullPlayer.currentIndex + 1);
+      }
+    });
+    el.addEventListener("loadedmetadata", () => {
+      if (el !== videoDeck.active) return;
+      if (fpTimeDur) fpTimeDur.textContent = fpFmtTime(el.duration);
+    });
+    el.addEventListener("timeupdate", () => {
+      if (el !== videoDeck.active || !fullPlayer.open || !fullPlayer.seriesId) return;
+      syncFpSeekBar(el);
+      maybeTriggerStandbyPreload(el);
+      const now = Date.now();
+      if (now - fullPlayer.lastProgressSavedAt >= 3000) {
+        fullPlayer.lastProgressSavedAt = now;
+        const ep = fullPlayer.episodes[fullPlayer.currentIndex];
+        if (ep && Number.isFinite(el.currentTime) && el.currentTime > 1) {
+          saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, el.currentTime, {
+            duration: el.duration,
+          });
+        }
+      }
+      reportCloudProgress(false);
+    });
+    el.addEventListener("pause", () => {
+      if (el !== videoDeck.active) return;
+      syncFpPlaybackUi();
+      dmStopLoop();
+      if (fullPlayer.open) reportCloudProgress(true);
+    });
+    el.addEventListener("playing", () => {
+      if (el !== videoDeck.active) return;
+      clearStatusTimer();
       setFullPlayerStatus(false);
       dmStartLoop();
-    }
-  });
-  video.addEventListener("seeking", () => {
-    danmakuState.anim.lastTime = undefined;
-    dmStartLoop();
-  });
-  video.addEventListener("seeked", () => {
-    if (fullPlayer.open && video.getAttribute("src")) {
-      setFullPlayerStatus(false);
+      scheduleStandbyPreload(1800);
+    });
+    el.addEventListener("canplay", () => {
+      if (el !== videoDeck.active) return;
+      if (fullPlayer.open && el.getAttribute("src")) {
+        clearStatusTimer();
+        setFullPlayerStatus(false);
+        dmStartLoop();
+      }
+    });
+    el.addEventListener("canplaythrough", () => {
+      if (el !== videoDeck.active) return;
+      scheduleStandbyPreload(350);
+    });
+    el.addEventListener("seeking", () => {
+      if (el !== videoDeck.active) return;
       danmakuState.anim.lastTime = undefined;
       dmStartLoop();
-    }
-  });
-  video.addEventListener("emptied", () => {
-    dmStopLoop();
-    dmClearActiveNodes();
-  });
-  video.addEventListener("error", () => {
-    if (!fullPlayer.open || !video.getAttribute("src")) return;
-    setFullPlayerStatus(true, "视频播放失败，请点击重试或切换集数", true);
-  });
+    });
+    el.addEventListener("seeked", () => {
+      if (el !== videoDeck.active) return;
+      if (fullPlayer.open && el.getAttribute("src")) {
+        clearStatusTimer();
+        setFullPlayerStatus(false);
+        danmakuState.anim.lastTime = undefined;
+        dmStartLoop();
+      }
+    });
+    el.addEventListener("emptied", () => {
+      if (el !== videoDeck.active) return;
+      dmStopLoop();
+      dmClearActiveNodes();
+    });
+    el.addEventListener("error", () => {
+      if (el !== videoDeck.active) return;
+      if (!fullPlayer.open || !el.getAttribute("src")) return;
+      clearStatusTimer();
+      setFullPlayerStatus(true, "视频播放失败，请点击重试或切换集数", true);
+    });
+  };
+
+  bindDeckVideoEvents(videoA);
+  bindDeckVideoEvents(videoB);
 
   overlay.querySelector("#hg-fp-prev").addEventListener("click", () => {
     playFullEpisodeByIndex(fullPlayer.currentIndex - 1);
   });
   fpPlayBtn.addEventListener("click", () => {
-    if (video.paused) video.play().catch(() => {});
-    else video.pause();
+    const v = getActiveVideoEl();
+    if (!v) return;
+    if (v.paused) v.play().catch(() => {});
+    else v.pause();
   });
   overlay.querySelector("#hg-fp-next").addEventListener("click", () => {
     playFullEpisodeByIndex(fullPlayer.currentIndex + 1);
@@ -359,7 +754,8 @@ export function ensureFullPlayerOverlay() {
 
   // Seek bar hover timestamp + drag & click
   const updateFpSeekTip = (clientX) => {
-    if (!fpSeekTip || !Number.isFinite(video.duration) || video.duration <= 0) {
+    const v = getActiveVideoEl();
+    if (!fpSeekTip || !v || !Number.isFinite(v.duration) || v.duration <= 0) {
       if (fpSeekTip) fpSeekTip.classList.remove("ready");
       return;
     }
@@ -367,18 +763,19 @@ export function ensureFullPlayerOverlay() {
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     const clampedPx = Math.max(22, Math.min(rect.width - 22, ratio * rect.width));
     fpSeekTip.style.left = `${clampedPx}px`;
-    fpSeekTip.textContent = fpFmtTime(ratio * video.duration);
+    fpSeekTip.textContent = fpFmtTime(ratio * v.duration);
     fpSeekTip.classList.add("ready");
   };
   const seekFpFromX = (clientX) => {
+    const v = getActiveVideoEl();
     const rect = fpSeekTrack.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     const pct = ratio * 100;
     fpSeekFill.style.width = `${pct}%`;
     fpSeekThumb.style.left = `${pct}%`;
     updateFpSeekTip(clientX);
-    if (Number.isFinite(video.duration) && video.duration > 0) {
-      video.currentTime = ratio * video.duration;
+    if (v && Number.isFinite(v.duration) && v.duration > 0) {
+      v.currentTime = ratio * v.duration;
     }
   };
   fpSeekTrack.addEventListener("pointerdown", (e) => {
@@ -403,18 +800,22 @@ export function ensureFullPlayerOverlay() {
   });
 
   // Vertical volume popover + wheel adjust
-  const setFpVolume = (v, toast = false) => {
-    const clamped = Math.max(0, Math.min(1, Math.round(v * 100) / 100));
-    video.volume = clamped;
-    video.muted = clamped === 0;
-    saveAudioPrefs(video.muted, video.volume);
+  const setFpVolume = (val, toast = false) => {
+    const v = getActiveVideoEl();
+    if (!v) return;
+    const clamped = Math.max(0, Math.min(1, Math.round(val * 100) / 100));
+    v.volume = clamped;
+    v.muted = clamped === 0;
+    saveAudioPrefs(v.muted, v.volume);
     syncFpPlaybackUi();
     if (toast) showToast(`音量 ${Math.round(clamped * 100)}%`);
   };
   fpMuteBtn.addEventListener("click", () => {
-    video.muted = !video.muted;
-    if (!video.muted && video.volume === 0) video.volume = readSavedVolume();
-    saveAudioPrefs(video.muted, video.volume);
+    const v = getActiveVideoEl();
+    if (!v) return;
+    v.muted = !v.muted;
+    if (!v.muted && v.volume === 0) v.volume = readSavedVolume();
+    saveAudioPrefs(v.muted, v.volume);
     syncFpPlaybackUi();
   });
   let fpVolDragging = false;
@@ -447,7 +848,9 @@ export function ensureFullPlayerOverlay() {
       if (Math.abs(e.deltaY) < 2) return;
       e.preventDefault();
       e.stopPropagation();
-      const cur = video.muted ? 0 : video.volume || 0;
+      const v = getActiveVideoEl();
+      if (!v) return;
+      const cur = v.muted ? 0 : v.volume || 0;
       setFpVolume(cur + (e.deltaY < 0 ? 0.05 : -0.05), true);
     },
     { passive: false }
@@ -704,9 +1107,10 @@ export function selectFullPlayerQuality(qualityId) {
   try {
     localStorage.setItem(FULLPLAY_QUALITY_KEY, normalized);
   } catch (_) {}
+  clearStandbyPreload({ unload: true });
   syncFullPlayerHeaderButtons();
 
-  const video = document.getElementById("hg-native-video");
+  const video = getActiveVideoEl();
   const curTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
   const wasPaused = video ? video.paused : false;
   showToast(`🎞 正在切换清晰度：${normalized === "auto" ? "自动最高" : formatQualityLabel(normalized)}`);
@@ -937,7 +1341,10 @@ export function highlightActiveEpisodeButton() {
   });
 }
 
-export async function playFullEpisodeByIndex(index, { resumeTime = 0, autoPlay = true } = {}) {
+export async function playFullEpisodeByIndex(
+  index,
+  { resumeTime = 0, autoPlay = true, forceReload = false } = {}
+) {
   if (!fullPlayer.open || !fullPlayer.episodes.length) return;
   if (index < 0) {
     showToast("已经是第 1 集了");
@@ -950,6 +1357,9 @@ export async function playFullEpisodeByIndex(index, { resumeTime = 0, autoPlay =
   }
 
   reportCloudProgress(true);
+  cancelActiveTransition();
+  clearPreloadTimer();
+
   const seq = ++fullPlayer.requestSeq;
   fullPlayer.currentIndex = index;
   const ep = fullPlayer.episodes[index];
@@ -959,18 +1369,9 @@ export async function playFullEpisodeByIndex(index, { resumeTime = 0, autoPlay =
   const epTag = document.getElementById("hg-fp-ep-tag");
   const codecTag = document.getElementById("hg-fp-codec-tag");
   if (epTag) epTag.textContent = `第 ${ep.vid_index} / ${fullPlayer.episodes.length} 集`;
-  if (codecTag) codecTag.textContent = "解析中...";
   highlightActiveEpisodeButton();
-  setFullPlayerStatus(true, `正在准备第 ${ep.vid_index} 集（原生硬解）...`, false);
 
-  const video = document.getElementById("hg-native-video");
-  if (video) {
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-  }
-
-  // Reset danmaku for this episode and prefetch immediately if enabled
+  // Reset danmaku for this episode and fetch immediately (hits warm cache if preloaded)
   const sameEpisodeLoaded =
     danmakuState.seriesId === String(fullPlayer.seriesId) &&
     danmakuState.vid === String(ep.vid) &&
@@ -986,6 +1387,136 @@ export async function playFullEpisodeByIndex(index, { resumeTime = 0, autoPlay =
     }
   }
 
+  const activeVideo = getActiveVideoEl();
+  const standbyVideo = getStandbyVideoEl();
+  const desiredMuted = activeVideo ? !!activeVideo.muted : readSavedMuted();
+  const desiredVolume =
+    activeVideo && Number.isFinite(activeVideo.volume) && activeVideo.volume > 0
+      ? activeVideo.volume
+      : readSavedVolume();
+
+  const kickBackendPrefetch = () => {
+    const nextVids = [nextEp?.vid, nextEp2?.vid].filter(Boolean).map(String);
+    if (!nextVids.length) return;
+    invoke("prefetch_episodes", {
+      seriesId: String(fullPlayer.seriesId),
+      currentVid: String(ep.vid),
+      quality: fullPlayer.preferredQuality,
+      nextVids,
+    }).catch(() => {});
+  };
+
+  const promoteStandbyAndStart = (res, { triggerBackendPrefetch = false, preloadDelay = 500 } = {}) => {
+    clearStatusTimer();
+    setFullPlayerStatus(false);
+    if (res) applyResolvedStreamMeta(res);
+    if (standbyVideo && resumeTime <= 1 && standbyVideo.currentTime > 0.08) {
+      try {
+        standbyVideo.currentTime = 0;
+      } catch (_) {}
+    }
+    const promoted = swapDeckVideos(desiredMuted, desiredVolume, fullPlayer.playbackRate);
+    videoDeck.syncSeekBar?.(promoted);
+    saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, resumeTime > 1 ? resumeTime : 0, {
+      duration: promoted?.duration,
+    });
+    if (autoPlay && promoted) {
+      const p = promoted.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => {
+          videoDeck.syncUi?.();
+        });
+      }
+    } else if (promoted) {
+      promoted.pause();
+    }
+    videoDeck.syncUi?.();
+    if (triggerBackendPrefetch) kickBackendPrefetch();
+    scheduleStandbyPreload(preloadDelay);
+  };
+
+  const sm = videoDeck.standbyMeta;
+  const standbyMatches =
+    !forceReload &&
+    resumeTime <= 1 &&
+    sm.seriesId === String(fullPlayer.seriesId) &&
+    sm.vid === String(ep.vid) &&
+    sm.preferredQuality === fullPlayer.preferredQuality &&
+    !!sm.streamInfo &&
+    !sm.error &&
+    !!standbyVideo &&
+    !!standbyVideo.getAttribute("src");
+
+  // Fast Path 1: standby already decoded frame 0 -> synchronous zero-stutter swap!
+  if (standbyMatches && standbyVideo.readyState >= 2) {
+    const res = sm.streamInfo;
+    clearStandbyPreload({ unload: false });
+    promoteStandbyAndStart(res, { triggerBackendPrefetch: true, preloadDelay: 350 });
+    return;
+  }
+
+  // Fast Path 2: standby is already loading the target episode -> keep current frame visible
+  // until standby reaches HAVE_CURRENT_DATA, then swap cleanly.
+  if (standbyMatches) {
+    const res = sm.streamInfo;
+    clearStandbyPreload({ unload: false });
+    applyResolvedStreamMeta(res);
+    if (activeVideo) {
+      try {
+        activeVideo.pause();
+      } catch (_) {}
+    }
+    scheduleStatusOverlay(`正在准备第 ${ep.vid_index} 集（原生硬解）...`, 280);
+
+    let fallbackTimer = 0;
+    const onReady = () => {
+      if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
+      cancelActiveTransition();
+      promoteStandbyAndStart(res, { triggerBackendPrefetch: true, preloadDelay: 450 });
+    };
+    const onFail = () => {
+      if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
+      cancelActiveTransition();
+      resetVideoElement(standbyVideo);
+      playFullEpisodeByIndex(index, { resumeTime, autoPlay, forceReload: true });
+    };
+    const cleanup = () => {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = 0;
+      }
+      standbyVideo.removeEventListener("loadeddata", onReady);
+      standbyVideo.removeEventListener("canplay", onReady);
+      standbyVideo.removeEventListener("error", onFail);
+    };
+    videoDeck.abortTransition = cleanup;
+    standbyVideo.addEventListener("loadeddata", onReady, { once: true });
+    standbyVideo.addEventListener("canplay", onReady, { once: true });
+    standbyVideo.addEventListener("error", onFail, { once: true });
+    if (standbyVideo.readyState >= 2) {
+      onReady();
+    } else if (standbyVideo.readyState >= 1) {
+      fallbackTimer = setTimeout(onReady, 150);
+    }
+    return;
+  }
+
+  // Path 3: Cold / seek / quality-change transition -> keep current frame on screen (no black flash),
+  // resolve & buffer into standby, then swap cleanly once frame 0 / seek target is ready.
+  clearStandbyPreload({ unload: true });
+  const hasActiveFrame = !!(activeVideo && activeVideo.getAttribute("src") && activeVideo.readyState >= 2);
+  if (activeVideo) {
+    try {
+      activeVideo.pause();
+    } catch (_) {}
+  }
+  if (!hasActiveFrame) {
+    if (codecTag) codecTag.textContent = "解析中...";
+    scheduleStatusOverlay(`正在准备第 ${ep.vid_index} 集（原生硬解）...`, 0);
+  } else {
+    scheduleStatusOverlay(`正在准备第 ${ep.vid_index} 集（原生硬解）...`, 280);
+  }
+
   try {
     const res = await invoke("resolve_episode_stream", {
       seriesId: fullPlayer.seriesId,
@@ -996,48 +1527,95 @@ export async function playFullEpisodeByIndex(index, { resumeTime = 0, autoPlay =
     });
     if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
 
-    fullPlayer.activeQuality = String(res?.quality || "").toLowerCase();
-    fullPlayer.availableQualities = Array.isArray(res?.available_qualities) ? res.available_qualities : [];
-    syncFullPlayerHeaderButtons();
+    applyResolvedStreamMeta(res);
 
-    const codecLabel = String(res?.codec || "mp4").toUpperCase();
-    const qualityLabel = String(
-      res?.quality || (res?.height ? `${Math.min(res.width || 0, res.height)}p` : "HD")
-    ).toUpperCase();
-    if (codecTag) codecTag.textContent = `${qualityLabel} · ${codecLabel} 硬解`;
-
-    if (!res?.stream_url || !video) {
+    if (!res?.stream_url || !standbyVideo) {
       throw new Error("未返回有效播放流地址");
     }
 
     saveSeriesProgress(fullPlayer.seriesId, ep.vid, ep.vid_index, resumeTime);
-    const bustUrl = `${res.stream_url}&_s=${seq}`;
-    video.playbackRate = fullPlayer.playbackRate;
+    const targetUrl = forceReload ? `${res.stream_url}&_r=${seq}` : res.stream_url;
+    standbyVideo.muted = true;
+    standbyVideo.preload = "auto";
+    standbyVideo.playbackRate = fullPlayer.playbackRate;
+
+    let seekRequested = false;
+    let fallbackTimer = 0;
+
+    const finishSwap = () => {
+      if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
+      cancelActiveTransition();
+      promoteStandbyAndStart(res, { triggerBackendPrefetch: false, preloadDelay: 1200 });
+    };
+
+    const waitFrameOrSwap = () => {
+      if (standbyVideo.readyState >= 2) {
+        finishSwap();
+      } else {
+        standbyVideo.addEventListener("loadeddata", onFrameReady, { once: true });
+        standbyVideo.addEventListener("canplay", onFrameReady, { once: true });
+        if (!fallbackTimer) {
+          fallbackTimer = setTimeout(() => {
+            fallbackTimer = 0;
+            onFrameReady();
+          }, 150);
+        }
+      }
+    };
+
+    const onFrameReady = () => {
+      if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
+      if (seekRequested) return;
+      finishSwap();
+    };
+
+    const onSeeked = () => {
+      if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
+      seekRequested = false;
+      waitFrameOrSwap();
+    };
 
     const onMeta = () => {
       if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
-      video.playbackRate = fullPlayer.playbackRate;
-      const shouldSeek = resumeTime > 1 && Number.isFinite(video.duration) && resumeTime < video.duration - 1;
+      standbyVideo.playbackRate = fullPlayer.playbackRate;
+      const shouldSeek =
+        resumeTime > 1 && Number.isFinite(standbyVideo.duration) && resumeTime < standbyVideo.duration - 1;
       if (shouldSeek) {
-        const onSeeked = () => {
-          if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
-          setFullPlayerStatus(false);
-          if (autoPlay) video.play().catch(() => {});
-          else video.pause();
-        };
-        video.addEventListener("seeked", onSeeked, { once: true });
-        video.currentTime = resumeTime;
+        seekRequested = true;
+        standbyVideo.addEventListener("seeked", onSeeked, { once: true });
+        standbyVideo.currentTime = resumeTime;
       } else {
-        setFullPlayerStatus(false);
-        if (autoPlay) video.play().catch(() => {});
-        else video.pause();
+        waitFrameOrSwap();
       }
     };
-    video.addEventListener("loadedmetadata", onMeta, { once: true });
-    video.src = bustUrl;
-    video.load();
+
+    const onErr = () => {
+      if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
+      cancelActiveTransition();
+      resetVideoElement(standbyVideo);
+      if (codecTag) codecTag.textContent = "加载失败";
+      setFullPlayerStatus(true, "视频播放失败，请点击重试或切换集数", true);
+    };
+
+    const cleanup = () => {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = 0;
+      }
+      standbyVideo.removeEventListener("loadedmetadata", onMeta);
+      standbyVideo.removeEventListener("loadeddata", onFrameReady);
+      standbyVideo.removeEventListener("canplay", onFrameReady);
+      standbyVideo.removeEventListener("seeked", onSeeked);
+      standbyVideo.removeEventListener("error", onErr);
+    };
+    videoDeck.abortTransition = cleanup;
+    standbyVideo.addEventListener("loadedmetadata", onMeta, { once: true });
+    standbyVideo.addEventListener("error", onErr, { once: true });
+    standbyVideo.src = targetUrl;
+    standbyVideo.load();
   } catch (err) {
     if (seq !== fullPlayer.requestSeq || !fullPlayer.open) return;
+    cancelActiveTransition();
     const msg = typeof err === "string" ? err : err?.message || "解析片源失败";
     if (codecTag) codecTag.textContent = "加载失败";
     setFullPlayerStatus(true, `第 ${ep.vid_index} 集加载失败：${msg}`, true);
@@ -1056,12 +1634,22 @@ export async function openFullPlayer(explicitSeriesId, resumeOverride = null) {
 
   // Pause underlying official web video so audio never doubles
   document.querySelectorAll("video").forEach((v) => {
-    if (v.id !== "hg-native-video") {
+    if (!v.classList.contains("hg-native-video")) {
       try {
         v.pause();
       } catch (_) {}
     }
   });
+
+  cancelActiveTransition();
+  clearStandbyPreload({ unload: true });
+  resetVideoElement(getActiveVideoEl());
+  const activeV = getActiveVideoEl();
+  if (activeV) {
+    activeV.muted = readSavedMuted();
+    activeV.volume = readSavedVolume();
+  }
+  videoDeck.syncUi?.();
 
   fullPlayer.open = true;
   fullPlayer.seriesId = String(seriesId);
@@ -1166,6 +1754,8 @@ export async function openFullPlayer(explicitSeriesId, resumeOverride = null) {
 export function closeFullPlayer() {
   if (!fullPlayer.open) return;
   reportCloudProgress(true);
+  cancelActiveTransition();
+  clearStandbyPreload({ unload: true });
   toggleQualityMenu(false);
   toggleDanmakuPopover(false);
   dmResetEpisode("", "");
@@ -1178,7 +1768,7 @@ export function closeFullPlayer() {
   document.documentElement.classList.remove("hg-fullplay-open");
   const overlay = document.getElementById("hg-full-player-overlay");
   if (overlay) overlay.classList.remove("open");
-  const video = document.getElementById("hg-native-video");
+  const video = getActiveVideoEl();
   if (video) {
     try {
       const ep = fullPlayer.episodes[fullPlayer.currentIndex];
@@ -1187,11 +1777,10 @@ export function closeFullPlayer() {
           duration: video.duration,
         });
       }
-      video.pause();
-      video.removeAttribute("src");
-      video.load();
+      resetVideoElement(video);
     } catch (_) {}
   }
+  resetVideoElement(getStandbyVideoEl());
   syncFullPlayerHeaderButtons();
   syncHistoryFab();
 }

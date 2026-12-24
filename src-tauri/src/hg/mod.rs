@@ -36,11 +36,11 @@ use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, Mutex, Notify, Semaphore};
 
 const EPISODE_TTL: Duration = Duration::from_secs(300);
-const PLAY_INFO_TTL: Duration = Duration::from_secs(180);
+const PLAY_INFO_TTL: Duration = Duration::from_secs(600);
 const MAX_EPISODE_CACHE: usize = 32;
 const MAX_PLAY_CACHE: usize = 64;
 const MAX_BUFFER_ITEMS: usize = 8;
-const MAX_BUFFER_TOTAL_BYTES: usize = 100 * 1024 * 1024;
+const MAX_BUFFER_TOTAL_BYTES: usize = 128 * 1024 * 1024;
 const MAX_SINGLE_MEDIA_BYTES: usize = 160 * 1024 * 1024;
 const STREAM_PROBE_CHUNK: usize = 256 * 1024;
 const STREAM_CHUNK_SIZE: usize = 512 * 1024;
@@ -287,6 +287,7 @@ pub struct HgEngine {
     init_error: OnceLock<String>,
     episode_cache: Mutex<HashMap<String, CachedValue<SeriesEpisodes>>>,
     play_cache: Mutex<HashMap<String, CachedValue<PlayInfo>>>,
+    in_flight_play_info: Mutex<HashMap<String, broadcast::Sender<Result<PlayInfo, String>>>>,
     buffer_cache: Mutex<BufferCache>,
     active_streams: Mutex<HashMap<String, Arc<ProgressiveEpisode>>>,
     in_flight_opens: Mutex<HashMap<String, broadcast::Sender<Result<EpisodeStream, String>>>>,
@@ -318,6 +319,7 @@ impl HgEngine {
             init_error: OnceLock::new(),
             episode_cache: Mutex::new(HashMap::new()),
             play_cache: Mutex::new(HashMap::new()),
+            in_flight_play_info: Mutex::new(HashMap::new()),
             buffer_cache: Mutex::new(BufferCache::new()),
             active_streams: Mutex::new(HashMap::new()),
             in_flight_opens: Mutex::new(HashMap::new()),
@@ -435,8 +437,27 @@ impl HgEngine {
             }
         }
 
-        let fetched = fetch_play_url(&self.client, &self.devices, vid).await?;
-        {
+        let (rx_opt, tx_opt) = {
+            let mut map = self.in_flight_play_info.lock().await;
+            if let Some(sender) = map.get(&key) {
+                (Some(sender.subscribe()), None)
+            } else {
+                let (tx, _) = broadcast::channel(8);
+                map.insert(key.clone(), tx.clone());
+                (None, Some(tx))
+            }
+        };
+
+        if let Some(mut rx) = rx_opt {
+            return rx
+                .recv()
+                .await
+                .map_err(|_| "等待片源地址解析被中断".to_string())?;
+        }
+
+        let tx = tx_opt.expect("leader has tx");
+        let result = fetch_play_url(&self.client, &self.devices, vid).await;
+        if let Ok(ref fetched) = result {
             let mut guard = self.play_cache.lock().await;
             if guard.len() >= MAX_PLAY_CACHE {
                 let oldest = guard
@@ -448,14 +469,19 @@ impl HgEngine {
                 }
             }
             guard.insert(
-                key,
+                key.clone(),
                 CachedValue {
                     data: fetched.clone(),
                     expires_at: Instant::now() + PLAY_INFO_TTL,
                 },
             );
         }
-        Ok(fetched)
+        {
+            let mut map = self.in_flight_play_info.lock().await;
+            map.remove(&key);
+        }
+        let _ = tx.send(result.clone());
+        result
     }
 
     pub async fn sync_cloud_progress(
@@ -644,12 +670,117 @@ impl HgEngine {
         })
     }
 
+    /// Preloads a single upcoming episode's play info & opens its local stream
+    /// so a standby `<video>` element can immediately buffer and pre-decode frame 0.
+    pub async fn prepare_episode_stream(
+        self: &Arc<Self>,
+        series_id: &str,
+        vid: &str,
+        quality: Option<&str>,
+    ) -> Result<ResolvedStream, String> {
+        let sid = series_id.trim();
+        let epid = vid.trim();
+        if !is_valid_numeric_id(sid) || !is_valid_numeric_id(epid) {
+            return Err("无效的剧集或分集 ID".to_string());
+        }
+
+        let requested_quality = normalize_quality_id(quality.unwrap_or("auto"));
+        let port = self.wait_port().await?;
+        let play_info = self.resolve_play_info(sid, epid).await?;
+        let available_qualities = play_info.available_qualities();
+        let tier = play_info
+            .select_tier(&requested_quality)
+            .ok_or_else(|| "当前分集无可用清晰度档位".to_string())?;
+        let actual_quality = tier.id.clone();
+
+        // Ensure the stream is already cached or progressively pumping before returning the URL
+        // so the standby `<video>` hits 127.0.0.1 with zero initial probe stall.
+        let _ = self.open_episode_stream(sid, epid, &actual_quality).await?;
+
+        let stream_url = format!(
+            "http://127.0.0.1:{port}/stream?series_id={sid}&vid={epid}&quality={actual_quality}&token={}",
+            self.token
+        );
+
+        Ok(ResolvedStream {
+            ok: true,
+            series_id: sid.to_string(),
+            vid: epid.to_string(),
+            codec: tier.primary.codec.clone(),
+            quality: actual_quality,
+            requested_quality,
+            available_qualities,
+            width: tier.primary.width,
+            height: tier.primary.height,
+            encrypted: tier.primary.content_key.is_some(),
+            stream_url,
+        })
+    }
+
+    /// Fire-and-forget background prefetch triggered after an instant standby swap,
+    /// keeping upcoming episodes hot in `buffer_cache` without blocking playback.
+    pub fn prefetch_episodes_bg(
+        self: &Arc<Self>,
+        series_id: String,
+        current_vid: Option<String>,
+        quality: Option<String>,
+        next_vids: Vec<String>,
+    ) {
+        let sid = series_id.trim().to_string();
+        if !is_valid_numeric_id(&sid) {
+            return;
+        }
+        let pref_q = normalize_quality_id(quality.as_deref().unwrap_or("auto"));
+        let cur_vid = current_vid
+            .map(|s| s.trim().to_string())
+            .filter(|s| is_valid_numeric_id(s));
+        let next_list: Vec<String> = next_vids
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| is_valid_numeric_id(s))
+            .take(3)
+            .collect();
+        if next_list.is_empty() {
+            return;
+        }
+        let eng = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(cv) = cur_vid {
+                if let Ok(stream) = eng.open_episode_stream(&sid, &cv, &pref_q).await {
+                    let _ = stream.wait_complete().await;
+                }
+            }
+            for nv in next_list {
+                let _ = eng.load_episode_buffer(&sid, &nv, &pref_q).await;
+            }
+        });
+    }
+
     pub async fn open_episode_stream(
         self: &Arc<Self>,
         series_id: &str,
         vid: &str,
         quality: &str,
     ) -> Result<EpisodeStream, String> {
+        // Fast path: when exact quality is specified (all `/stream` requests), check
+        // in-memory buffer and active progressive streams directly without touching `play_cache`.
+        let req_q = normalize_quality_id(quality);
+        if req_q != "auto" {
+            let direct_key = format!("{series_id}:{vid}:{req_q}");
+            {
+                let mut guard = self.buffer_cache.lock().await;
+                if let Some(hit) = guard.get(&direct_key) {
+                    return Ok(EpisodeStream::Complete(hit));
+                }
+            }
+            {
+                let guard = self.active_streams.lock().await;
+                if let Some(active) = guard.get(&direct_key) {
+                    return Ok(EpisodeStream::Progressive(active.clone()));
+                }
+            }
+        }
+
         let play_info = self.resolve_play_info(series_id, vid).await?;
         let tier = play_info
             .select_tier(quality)
@@ -1217,6 +1348,7 @@ mod tests {
             init_error: OnceLock::new(),
             episode_cache: Mutex::new(HashMap::new()),
             play_cache: Mutex::new(HashMap::new()),
+            in_flight_play_info: Mutex::new(HashMap::new()),
             buffer_cache: Mutex::new(BufferCache::new()),
             active_streams: Mutex::new(HashMap::new()),
             in_flight_opens: Mutex::new(HashMap::new()),

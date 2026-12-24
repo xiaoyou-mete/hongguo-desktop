@@ -16,6 +16,8 @@
     "allow-toggle-mini-pin",
     "allow-sync-mini-progress",
     "allow-fetch-full-episodes",
-    "allow-resolve-episode-stream"
+    "allow-resolve-episode-stream",
+    "allow-prepare-episode-stream",
+    "allow-prefetch-episodes"
   ]
 }

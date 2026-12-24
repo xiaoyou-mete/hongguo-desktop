@@ -36,6 +36,8 @@
     "allow-set-series-like",
     "allow-set-account-favorite",
     "allow-resolve-episode-stream",
+    "allow-prepare-episode-stream",
+    "allow-prefetch-episodes",
     "allow-fetch-episode-danmaku",
     "allow-get-update-state",
     "allow-check-for-updates",

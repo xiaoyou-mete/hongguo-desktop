@@ -981,6 +981,29 @@ async fn resolve_episode_stream(
 }
 
 #[tauri::command]
+async fn prepare_episode_stream(
+    engine: tauri::State<'_, Arc<HgEngine>>,
+    series_id: String,
+    vid: String,
+    quality: Option<String>,
+) -> Result<ResolvedStream, String> {
+    engine
+        .prepare_episode_stream(&series_id, &vid, quality.as_deref())
+        .await
+}
+
+#[tauri::command]
+fn prefetch_episodes(
+    engine: tauri::State<'_, Arc<HgEngine>>,
+    series_id: String,
+    current_vid: Option<String>,
+    quality: Option<String>,
+    next_vids: Vec<String>,
+) {
+    engine.prefetch_episodes_bg(series_id, current_vid, quality, next_vids);
+}
+
+#[tauri::command]
 fn get_update_state(updater: tauri::State<'_, Arc<UpdaterState>>) -> UpdateSnapshot {
     updater.snapshot()
 }
@@ -1441,6 +1464,8 @@ pub fn run() {
             set_series_like,
             set_account_favorite,
             resolve_episode_stream,
+            prepare_episode_stream,
+            prefetch_episodes,
             fetch_episode_danmaku,
             get_update_state,
             check_for_updates,

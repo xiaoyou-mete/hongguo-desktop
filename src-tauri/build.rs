@@ -84,6 +84,8 @@ fn main() {
                 "set_series_like",
                 "set_account_favorite",
                 "resolve_episode_stream",
+                "prepare_episode_stream",
+                "prefetch_episodes",
                 "fetch_episode_danmaku",
                 "get_update_state",
                 "check_for_updates",
