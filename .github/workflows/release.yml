@@ -63,7 +63,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "红果短剧桌面端 v__VERSION__"
-          releaseBody: "本次更新：\n- 优化剧集切换卡顿问题，支持无缝连播\n\nmacOS (.dmg) 与 Windows (.exe / .msi) 双端安装包，支持客户端内通过国内镜像在线更新。"
+          releaseBody: "本次更新：\n- 升级播放签名 v5 实现与请求流程，提升播放稳定性\n\nmacOS (.dmg) 与 Windows (.exe / .msi) 双端安装包，支持客户端内通过国内镜像在线更新。"
           releaseDraft: true
           prerelease: false
           assetNamePattern: "hongguo-desktop_[version]_[platform]_[arch].[ext]"
