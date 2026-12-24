@@ -196,23 +196,30 @@ impl DanmakuManager {
             } else {
                 CACHE_TTL_FAIL
             };
+            let now = Instant::now();
             let mut cache = self.cache.lock().await;
-            let mut order = self.cache_order.lock().await;
-            if !cache.contains_key(&cache_key) {
-                order.push_back(cache_key.clone());
-            }
-            cache.insert(
-                cache_key.clone(),
-                CachedDanmaku {
-                    expires_at: Instant::now() + ttl,
-                    response: result.clone(),
-                },
-            );
-            while cache.len() > CACHE_MAX {
-                if let Some(oldest) = order.pop_front() {
-                    cache.remove(&oldest);
-                } else {
-                    break;
+            let preserve_existing_ok = !result.success
+                && cache
+                    .get(&cache_key)
+                    .is_some_and(|existing| existing.response.success && existing.expires_at > now);
+            if !preserve_existing_ok {
+                let mut order = self.cache_order.lock().await;
+                if !cache.contains_key(&cache_key) {
+                    order.push_back(cache_key.clone());
+                }
+                cache.insert(
+                    cache_key.clone(),
+                    CachedDanmaku {
+                        expires_at: now + ttl,
+                        response: result.clone(),
+                    },
+                );
+                while cache.len() > CACHE_MAX {
+                    if let Some(oldest) = order.pop_front() {
+                        cache.remove(&oldest);
+                    } else {
+                        break;
+                    }
                 }
             }
         }
@@ -356,6 +363,9 @@ impl DanmakuManager {
                 }
             }
         }
+        // Advance host cursor so subsequent backoff retries hit remaining edge hosts instead of repeating the same failing subset.
+        let next_idx = next_host_idx_after_failure(start_idx, max_attempts, DANMAKU_EDGE_HOSTS.len());
+        BEST_DANMAKU_HOST_IDX.store(next_idx, Ordering::Relaxed);
         Err(last_err)
     }
 
@@ -467,6 +477,13 @@ impl DanmakuManager {
         }
         Ok(payload)
     }
+}
+
+fn next_host_idx_after_failure(start_idx: usize, attempts: usize, host_count: usize) -> usize {
+    if host_count == 0 {
+        return 0;
+    }
+    (start_idx + attempts) % host_count
 }
 
 fn finalize(

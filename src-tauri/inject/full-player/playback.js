@@ -88,7 +88,7 @@ export async function playFullEpisodeByIndex(
   } else {
     dmResetEpisode(fullPlayer.seriesId, ep.vid);
     if (danmakuState.settings.enabled && !desktopState.mini_mode) {
-      loadEpisodeDanmaku(fullPlayer.seriesId, ep.vid, false);
+      loadEpisodeDanmaku(fullPlayer.seriesId, ep.vid, !!forceReload);
     }
   }
 

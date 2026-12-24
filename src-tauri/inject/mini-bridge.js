@@ -9,7 +9,7 @@ import {
   showToast,
 } from "./core.js";
 import { fullPlayer } from "./state.js";
-import { dmStopLoop } from "./danmaku.js";
+import { dmStopLoop, ensureCurrentEpisodeDanmaku } from "./danmaku.js";
 import { readProgressMap, saveSeriesProgress } from "./progress.js";
 import { detectCurrentSeriesId } from "./series-detect.js";
 import {
@@ -182,6 +182,7 @@ export async function resumeFromMini(update, openIfClosed = false) {
     }
     setFullPlayerStatus(false);
     syncFullPlayerMediaSession();
+    ensureCurrentEpisodeDanmaku();
     video.play().catch(() => {});
     scheduleStandbyPreload(600);
     return;

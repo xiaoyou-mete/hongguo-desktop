@@ -159,6 +159,19 @@ fn normalize_color_handles_hex_int_and_invalid() {
     assert_eq!(normalize_color(None), "#FFFFFF");
 }
 
+#[test]
+fn host_cursor_advances_across_all_edge_hosts_on_failure() {
+    let n = DANMAKU_EDGE_HOSTS.len();
+    assert_eq!(n, 5);
+    // Starting at 0 with 3 failed attempts should rotate to 3 (covering untouched hosts 3 & 4 next).
+    let next1 = next_host_idx_after_failure(0, 3, n);
+    assert_eq!(next1, 3);
+    // Next round of 3 failures rotates to 1.
+    let next2 = next_host_idx_after_failure(next1, 3, n);
+    assert_eq!(next2, 1);
+    assert_eq!(next_host_idx_after_failure(0, 3, 0), 0);
+}
+
 #[tokio::test]
 #[ignore]
 async fn live_fetch_danmaku_e2e() {

@@ -10,8 +10,8 @@ import { injectStyles } from "./styles/index.js";
 import { bossPause, pauseVideo, toggleMute } from "./page-utils.js";
 import {
   danmakuState,
-  dmStartLoop,
   dmStopLoop,
+  ensureCurrentEpisodeDanmaku,
   initDanmakuVisibilityListener,
 } from "./danmaku.js";
 import {
@@ -68,7 +68,7 @@ function mountDesktopBridge() {
       if (desktopState.mini_mode) {
         dmStopLoop();
       } else if (fullPlayer.open && danmakuState.settings.enabled) {
-        dmStartLoop();
+        ensureCurrentEpisodeDanmaku();
       }
     },
   };

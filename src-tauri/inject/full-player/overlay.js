@@ -11,11 +11,13 @@ import {
 } from "../core.js";
 import { fullPlayer } from "../state.js";
 import {
+  DEFAULT_DANMAKU_SETTINGS,
   danmakuState,
   dmClearActiveNodes,
   dmResizeLayer,
   dmStartLoop,
   dmStopLoop,
+  ensureCurrentEpisodeDanmaku,
   loadEpisodeDanmaku,
   syncDanmakuUi,
   toggleDanmakuEnabled,
@@ -321,7 +323,7 @@ export function ensureFullPlayerOverlay() {
     el.addEventListener("play", () => {
       if (el !== videoDeck.active) return;
       syncFpPlaybackUi();
-      dmStartLoop();
+      ensureCurrentEpisodeDanmaku();
       if (fullPlayer.open) syncPlayerPlaybackState(el);
     });
     el.addEventListener("volumechange", () => {
@@ -345,6 +347,9 @@ export function ensureFullPlayerOverlay() {
       if (el !== videoDeck.active || !fullPlayer.open || !fullPlayer.seriesId) return;
       syncFpSeekBar(el);
       maybeTriggerStandbyPreload(el);
+      if (danmakuState.settings.enabled && !desktopState.mini_mode && !danmakuState.rafId && danmakuState.grouped.length) {
+        dmStartLoop();
+      }
       const now = Date.now();
       if (now - fullPlayer.lastProgressSavedAt >= 3000) {
         fullPlayer.lastProgressSavedAt = now;
@@ -370,7 +375,7 @@ export function ensureFullPlayerOverlay() {
       if (el !== videoDeck.active) return;
       clearStatusTimer();
       setFullPlayerStatus(false);
-      dmStartLoop();
+      ensureCurrentEpisodeDanmaku();
       scheduleStandbyPreload(1800);
       if (fullPlayer.open) syncPlayerPlaybackState(el);
     });
@@ -579,7 +584,7 @@ export function ensureFullPlayerOverlay() {
     e.stopPropagation();
     const ep = fullPlayer.episodes[fullPlayer.currentIndex];
     if (fullPlayer.seriesId && ep) {
-      loadEpisodeDanmaku(fullPlayer.seriesId, ep.vid, true);
+      loadEpisodeDanmaku(fullPlayer.seriesId, ep.vid, true, { manual: true });
     }
   });
   overlay.querySelector("#hg-dm-opacity").addEventListener("input", (e) => {
