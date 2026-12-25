@@ -88,7 +88,8 @@
         opacity: 0;
         pointer-events: none;
         z-index: 22;
-        transition: opacity 0.18s ease, transform 0.18s ease, background 0.15s ease;
+        transition: opacity 0.18s ease, transform 0.18s ease, background 0.15s ease,
+          border-color 0.15s ease;
       }
 
       #center-play:hover {
@@ -103,10 +104,34 @@
         transform: translate(-50%, -50%) scale(1);
       }
 
+      #app.hud-visible #center-play:active,
+      #app.is-paused #center-play:active {
+        transform: translate(-50%, -50%) scale(0.92);
+      }
+
       #app.drawer-open #center-play,
       #app.menu-open #center-play {
         opacity: 0;
         pointer-events: none;
+      }
+
+      #center-play[data-icon="play"] svg {
+        margin-left: 2px;
+      }
+
+      @keyframes cp-icon-pop {
+        0% {
+          opacity: 0.45;
+          transform: scale(0.8);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      #center-play svg.cp-icon-pop {
+        animation: cp-icon-pop 0.16s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       .mini-video {
@@ -256,12 +281,6 @@
       #center-play svg {
         width: 19px;
         height: 19px;
-        display: block;
-      }
-
-      #pulse svg {
-        width: 22px;
-        height: 22px;
         display: block;
       }
 
@@ -763,33 +782,6 @@
         }
       }
 
-      /* Center pulse indicator */
-      #pulse {
-        position: absolute;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%) scale(0.8);
-        width: 48px;
-        height: 48px;
-        border-radius: 50%;
-        background: rgba(0, 0, 0, 0.56);
-        backdrop-filter: blur(8px);
-        color: #fff;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 20px;
-        opacity: 0;
-        pointer-events: none;
-        z-index: 25;
-        transition: opacity 0.22s ease, transform 0.22s ease;
-      }
-
-      #pulse.show {
-        opacity: 1;
-        transform: translate(-50%, -50%) scale(1);
-      }
-
       /* Toast */
       #toast {
         position: absolute;
@@ -850,7 +842,6 @@
           <div id="status-text">正在准备小窗播放...</div>
           <button class="pill-btn" id="btn-retry" type="button" style="display: none">重试本集</button>
         </div>
-        <div id="pulse"></div>
       </div>
 
       <div class="hud-top">
@@ -1044,7 +1035,6 @@
         const spinnerEl = document.getElementById("spinner");
         const statusTextEl = document.getElementById("status-text");
         const retryBtn = document.getElementById("btn-retry");
-        const pulseEl = document.getElementById("pulse");
         const toastEl = document.getElementById("toast");
 
         const titleEl = document.getElementById("title-text");
@@ -1092,12 +1082,52 @@
           toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
         }
 
-        let pulseTimer = null;
-        function flashPulse(svgHtml) {
-          pulseEl.innerHTML = svgHtml;
-          pulseEl.classList.add("show");
-          clearTimeout(pulseTimer);
-          pulseTimer = setTimeout(() => pulseEl.classList.remove("show"), 420);
+        let centerIconDeferTimer = null;
+        function setCenterPlayIcon(iconKey, animate = false) {
+          clearTimeout(centerIconDeferTimer);
+          centerIconDeferTimer = null;
+          if (centerPlayBtn.dataset.icon === iconKey) return;
+          centerPlayBtn.dataset.icon = iconKey;
+          centerPlayBtn.innerHTML = iconKey === "play" ? SVG.play : SVG.pause;
+          if (animate) {
+            const svg = centerPlayBtn.firstElementChild;
+            if (svg) svg.classList.add("cp-icon-pop");
+          }
+        }
+
+        function syncPlayStateUi() {
+          const isPaused = !!video.paused;
+          const nextIcon = isPaused ? "play" : "pause";
+          const hudVisible = appEl.classList.contains("hud-visible");
+          const wasPaused = appEl.classList.contains("is-paused");
+          const centerAlreadyVisible =
+            (hudVisible || wasPaused) && !state.drawerOpen && !state.menuOpen;
+
+          if (playBtn.dataset.icon !== nextIcon) {
+            playBtn.dataset.icon = nextIcon;
+            playBtn.innerHTML = isPaused ? SVG.play : SVG.pause;
+          }
+
+          appEl.classList.toggle("is-paused", isPaused);
+
+          // When resuming while HUD is hidden, #center-play fades out from is-paused;
+          // keep showing play icon during fade-out so pause icon doesn't flash mid-fade.
+          if (!isPaused && wasPaused && !hudVisible) {
+            clearTimeout(centerIconDeferTimer);
+            centerIconDeferTimer = setTimeout(() => {
+              centerIconDeferTimer = null;
+              if (!video.paused) {
+                setCenterPlayIcon("pause", false);
+              }
+            }, 200);
+            return;
+          }
+
+          const shouldAnimate =
+            centerAlreadyVisible &&
+            !!centerPlayBtn.dataset.icon &&
+            centerPlayBtn.dataset.icon !== nextIcon;
+          setCenterPlayIcon(nextIcon, shouldAnimate);
         }
 
         function setStatus(visible, text = "", showRetry = false) {
@@ -1133,6 +1163,7 @@
         }
 
         function showHud(autoHideDelay = HUD_IDLE_HIDE_MS) {
+          setCenterPlayIcon(video.paused ? "play" : "pause", false);
           appEl.classList.add("hud-visible");
           scheduleHudHide(autoHideDelay);
         }
@@ -1229,10 +1260,7 @@
           drawerBtn.classList.toggle("is-on", state.drawerOpen);
           appEl.classList.toggle("drawer-open", state.drawerOpen);
           appEl.classList.toggle("menu-open", state.menuOpen);
-          const playIcon = video.paused ? SVG.play : SVG.pause;
-          playBtn.innerHTML = playIcon;
-          centerPlayBtn.innerHTML = playIcon;
-          appEl.classList.toggle("is-paused", video.paused);
+          syncPlayStateUi();
           const effectiveVol = video.muted ? 0 : Math.max(0, Math.min(1, video.volume || 0));
           const pct = Math.round(effectiveVol * 100);
           muteBtn.innerHTML =
@@ -2479,12 +2507,11 @@
 
         function togglePlay() {
           if (video.paused) {
-            video.play().catch(() => {});
-            flashPulse(SVG.play);
+            video.play().catch(() => syncButtons());
           } else {
             video.pause();
-            flashPulse(SVG.pause);
           }
+          syncButtons();
           syncHudAfterInteraction();
         }
 
