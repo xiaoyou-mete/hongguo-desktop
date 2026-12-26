@@ -11,12 +11,12 @@ import { openFullPlayer, syncFullPlayerHeaderButtons } from "./full-player.js";
 import { toggleHistoryModal } from "./history.js";
 import { toggleHelpModal } from "./help-modal.js";
 import { openUpdateModal } from "./updater.js";
-import { makeHeaderDraggable } from "./shortcuts.js";
+import { clearBackFallbackTimer, syncNavBackButton, syncTopHeader } from "./nav-back.js";
 
 const PLAYER_HREF_RE = /\/(?:player|video)\/\d{6,30}(?:\/|$|\?)/;
 const DETAIL_PLAY_BUTTON_RE = /^(播放正片|立即播放|开始播放|免费播放|继续播放)$/;
 const OWN_UI_SELECTOR =
-  "#hg-full-player-overlay, #hg-history-drawer, #hg-shortcut-modal, #hg-update-modal, #hg-recommend-hint, #hg-history-fab";
+  "#hg-full-player-overlay, #hg-history-drawer, #hg-shortcut-modal, #hg-update-modal, #hg-recommend-hint, #hg-history-fab, #hg-nav-back";
 
 let pendingEpisodeHint = null;
 let playTriggersBound = false;
@@ -111,9 +111,11 @@ export function ensureHistoryFab() {
 
 export function syncHistoryFab() {
   const fab = ensureHistoryFab();
-  if (!fab) return;
-  const show = !fullPlayer.open && !desktopState.mini_mode && !isRecommendFeedPage();
-  fab.classList.toggle("show", show);
+  if (fab) {
+    const show = !fullPlayer.open && !desktopState.mini_mode && !isRecommendFeedPage();
+    fab.classList.toggle("show", show);
+  }
+  syncNavBackButton();
 }
 
 export function syncRecommendHint() {
@@ -308,27 +310,33 @@ export function maybeAutoOpenFullPlayer() {
 export function hookHistoryNavigation() {
   if (historyHooked) return;
   historyHooked = true;
-  const wrap = (method) => {
-    const orig = history[method];
-    if (typeof orig !== "function") return;
-    history[method] = function (...args) {
-      const ret = orig.apply(this, args);
-      setTimeout(() => {
-        syncFullPlayerHeaderButtons();
-        maybeAutoOpenFullPlayer();
-        syncRecommendHint();
-      }, 0);
-      return ret;
-    };
-  };
-  wrap("pushState");
-  wrap("replaceState");
-  window.addEventListener("popstate", () => {
+  const onRouteMutated = () => {
+    clearBackFallbackTimer();
     setTimeout(() => {
       syncFullPlayerHeaderButtons();
       maybeAutoOpenFullPlayer();
       syncRecommendHint();
     }, 0);
+  };
+  const wrap = (method) => {
+    const orig = history[method];
+    if (typeof orig !== "function") return;
+    history[method] = function (...args) {
+      const ret = orig.apply(this, args);
+      onRouteMutated();
+      return ret;
+    };
+  };
+  wrap("pushState");
+  wrap("replaceState");
+  window.addEventListener("popstate", onRouteMutated);
+  window.addEventListener("hashchange", onRouteMutated);
+  window.addEventListener("pagehide", clearBackFallbackTimer);
+  window.addEventListener("pageshow", () => {
+    clearBackFallbackTimer();
+    syncFullPlayerHeaderButtons();
+    maybeAutoOpenFullPlayer();
+    syncRecommendHint();
   });
 }
 
@@ -341,9 +349,10 @@ export function startObserver() {
   observerStarted = true;
   lastHref = window.location.href;
   observer = new MutationObserver(() => {
-    makeHeaderDraggable();
+    syncTopHeader();
     if (window.location.href !== lastHref) {
       lastHref = window.location.href;
+      clearBackFallbackTimer();
       syncFullPlayerHeaderButtons();
       maybeAutoOpenFullPlayer();
     }

@@ -15,13 +15,10 @@ import {
 import { toggleHistoryModal } from "./history.js";
 import { toggleHelpModal } from "./help-modal.js";
 import { closeUpdateModal } from "./updater.js";
+import { navigateBack, shouldShowBackButton, syncTopHeader } from "./nav-back.js";
 
 export function makeHeaderDraggable() {
-  if (!IS_MAC) return;
-  const header = document.querySelector('header[class*="pc-container-"]');
-  if (header && !header.hasAttribute("data-tauri-drag-region")) {
-    header.setAttribute("data-tauri-drag-region", "");
-  }
+  syncTopHeader();
 }
 
 export function bindKeyboardShortcuts() {
@@ -66,6 +63,18 @@ export function bindKeyboardShortcuts() {
           return;
         }
         return;
+      }
+
+      const isBackCombo = IS_MAC
+        ? e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === "ArrowLeft"
+        : e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === "ArrowLeft";
+      if (isBackCombo && !isTyping && !fullPlayer.open && !historyDrawer.open && !updateUi.open) {
+        const helpModal = document.getElementById("hg-shortcut-modal");
+        if ((!helpModal || !helpModal.classList.contains("open")) && shouldShowBackButton()) {
+          e.preventDefault();
+          navigateBack();
+          return;
+        }
       }
 
       if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;

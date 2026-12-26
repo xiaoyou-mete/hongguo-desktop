@@ -28,6 +28,7 @@ export function toggleHelpModal(forceState) {
           <div class="hg-row"><span>开启 / 关闭弹幕（全集播放器内）</span><kbd>D</kbd></div>
           <div class="hg-row"><span>点赞 / 收藏（全集播放器内）</span><span><kbd>L</kbd> / <kbd>B</kbd></span></div>
           <div class="hg-row"><span>打开 / 关闭播放记录（本机 + 云端）</span><kbd>H</kbd></div>
+          <div class="hg-row"><span>返回上一页（子级页面）</span><kbd>${IS_MAC ? "⌘ + [" : "Alt + ←"}</kbd></div>
           <div class="hg-row"><span>打开 / 关闭此帮助面板</span><kbd>?</kbd></div>
         </div>
         <div class="hg-modal-foot">

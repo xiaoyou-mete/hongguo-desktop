@@ -1,6 +1,13 @@
 /* macOS 沉浸式标题栏：给红绿灯留出空间 */
-html.hg-macos header[class*="pc-container-"] {
+html.hg-macos header[class*="pc-container-"],
+html.hg-macos header[data-hg-top-header="true"] {
   padding-left: 78px !important;
+}
+
+/* 子级页面返回按钮位于顶栏下方，给面包屑留出顶部间距避免压字 */
+html.hg-back-visible:not(.hg-fullplay-open):not(.hg-mini-mode) nav[aria-label="面包屑"] {
+  padding-top: 20px !important;
+  height: auto !important;
 }
 
 /* 净化模式：隐藏下载 App 引导浮层、顶栏下载入口与悬浮二维码 */

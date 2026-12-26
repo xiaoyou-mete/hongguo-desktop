@@ -29,6 +29,7 @@ import { toggleHistoryModal } from "./history.js";
 import { toggleHelpModal } from "./help-modal.js";
 import { onUpdateState, openUpdateModal, syncUpdatePill } from "./updater.js";
 import { bindKeyboardShortcuts, makeHeaderDraggable } from "./shortcuts.js";
+import { navigateBack, syncNavBackButton } from "./nav-back.js";
 import {
   bindPlayTriggerClicks,
   hookHistoryNavigation,
@@ -54,6 +55,7 @@ function mountDesktopBridge() {
     pauseForMini,
     resumeFromMini,
     syncLocalProgress,
+    navigateBack,
     syncState(snapshot) {
       if (!snapshot) return;
       desktopState.always_on_top = !!snapshot.always_on_top;
@@ -65,6 +67,7 @@ function mountDesktopBridge() {
       applyRootClasses();
       syncFullPlayerHeaderButtons();
       syncHistoryFab();
+      syncNavBackButton();
       syncUpdatePill();
       if (desktopState.mini_mode) {
         dmStopLoop();
@@ -154,6 +157,7 @@ function boot() {
   startObserver();
   maybeAutoOpenFullPlayer();
   syncRecommendHint();
+  syncNavBackButton();
 
   invoke("get_desktop_state")
     .then((snap) => window.__HONGGUO_DESKTOP__.syncState(snap))

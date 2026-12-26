@@ -1,3 +1,95 @@
+/* 子级页面左上角悬浮返回按钮（位于顶栏下方、面包屑上方，仅在子页面显示） */
+#hg-nav-back {
+  position: fixed;
+  top: 68px;
+  left: 32px;
+  z-index: 2147483635;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px 0 9px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 20, 26, 0.78);
+  color: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+  user-select: none;
+  opacity: 0.84;
+  transition: opacity 0.16s ease, background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+  font-size: 12px !important;
+  line-height: 1 !important;
+}
+#hg-nav-back.show {
+  display: inline-flex;
+}
+#hg-nav-back:hover {
+  opacity: 1;
+  background: rgba(34, 34, 44, 0.94);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+  transform: translateX(-1px);
+}
+#hg-nav-back:active,
+#hg-nav-back.is-pending {
+  opacity: 1;
+  background: rgba(34, 34, 44, 0.94);
+  border-color: rgba(255, 255, 255, 0.24);
+  transform: translateX(-2px) scale(0.97);
+}
+#hg-nav-back.is-pending {
+  cursor: progress;
+}
+#hg-nav-back .hg-nav-back-arrow {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  display: block;
+}
+#hg-nav-back .hg-nav-back-spin {
+  display: none;
+  width: 12px;
+  height: 12px;
+  margin: 0 1px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.8px solid rgba(255, 255, 255, 0.24);
+  border-top-color: #fff;
+  flex: 0 0 auto;
+  animation: hg-back-spin 0.65s linear infinite;
+}
+#hg-nav-back.is-spinning .hg-nav-back-arrow {
+  display: none;
+}
+#hg-nav-back.is-spinning .hg-nav-back-spin {
+  display: inline-block;
+}
+#hg-nav-back .hg-nav-back-label {
+  font-size: 12px !important;
+  line-height: 1 !important;
+  font-weight: 500 !important;
+  white-space: nowrap;
+}
+@keyframes hg-back-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 1239px) {
+  #hg-nav-back {
+    left: 16px;
+  }
+}
+html.hg-fullplay-open #hg-nav-back,
+html.hg-mini-mode #hg-nav-back {
+  display: none !important;
+}
+
 /* 推荐页左上角常驻轻提示（位于左侧黑色留白区，不遮挡画面） */
 #hg-recommend-hint {
   position: fixed;
