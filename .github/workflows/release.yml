@@ -63,7 +63,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "红果短剧桌面端 v__VERSION__"
-          releaseBody: "本次更新：\n- 新增启动闪屏窗口，展示版本号与更新状态\n- 新增系统媒体会话支持，集成播放控制与封面显示\n- 迷你播放器支持黑边检测与自适应裁剪，优化 HUD 悬停交互，修复 Windows 阴影白边问题\n- 重构窗口状态持久化，保存小窗位置与偏好设置\n- 修复 Windows WebView2 窗口创建失败问题\n- 更新应用图标\n\nmacOS (.dmg) 与 Windows (.exe / .msi) 双端安装包，支持客户端内通过国内镜像在线更新。"
+          releaseBody: "本次更新：\n- 优化播放器进入流程：短剧详情页可先浏览简介与选集，点击「播放正片」或任意分集再进入内置播放器并定位到对应分集\n- 播放页仍支持自动接管，按 U 键可一键进入播放器\n- 优化迷你播放器播放中心按钮交互与切换动画，新增按压反馈\n\nmacOS (.dmg) 与 Windows (.exe / .msi) 双端安装包，支持客户端内通过国内镜像在线更新。"
           releaseDraft: true
           prerelease: false
           assetNamePattern: "hongguo-desktop_[version]_[platform]_[arch].[ext]"
