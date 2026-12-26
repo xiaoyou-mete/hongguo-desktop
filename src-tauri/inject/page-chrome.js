@@ -3,6 +3,7 @@ import { fullPlayer } from "./state.js";
 import { isElementVisible } from "./page-utils.js";
 import {
   detectCurrentSeriesId,
+  extractSeriesIdFromUrlString,
   getVisibleActiveFeedSlide,
   getVisibleFeedContainer,
 } from "./series-detect.js";
@@ -12,9 +13,27 @@ import { toggleHelpModal } from "./help-modal.js";
 import { openUpdateModal } from "./updater.js";
 import { makeHeaderDraggable } from "./shortcuts.js";
 
-export function isDramaRoute() {
+const PLAYER_HREF_RE = /\/(?:player|video)\/\d{6,30}(?:\/|$|\?)/;
+const DETAIL_PLAY_BUTTON_RE = /^(播放正片|立即播放|开始播放|免费播放|继续播放)$/;
+const OWN_UI_SELECTOR =
+  "#hg-full-player-overlay, #hg-history-drawer, #hg-shortcut-modal, #hg-update-modal, #hg-recommend-hint, #hg-history-fab";
+
+let pendingEpisodeHint = null;
+let playTriggersBound = false;
+let historyHooked = false;
+
+export function isDetailRoute() {
   const p = window.location.pathname || "";
-  return p.startsWith("/player") || p.startsWith("/detail") || p.startsWith("/video/");
+  return p.startsWith("/detail");
+}
+
+export function isPlayerRoute() {
+  const p = window.location.pathname || "";
+  return p.startsWith("/player") || p.startsWith("/video/");
+}
+
+export function isDramaRoute() {
+  return isPlayerRoute() || isDetailRoute();
 }
 
 export function isRecommendFeedPage() {
@@ -117,8 +136,156 @@ export function silenceUnderlyingWebVideos() {
   });
 }
 
+function extractEpisodeNumberFromTrigger(el) {
+  if (!el) return null;
+  const attrs = [
+    el.getAttribute && el.getAttribute("title"),
+    el.getAttribute && el.getAttribute("aria-label"),
+  ];
+  for (const raw of attrs) {
+    if (!raw) continue;
+    const m = raw.match(/第\s*(\d{1,4})\s*集/);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n >= 1) return n;
+    }
+  }
+  const text = (el.textContent || "").trim();
+  if (/^\d{1,4}$/.test(text)) {
+    const n = parseInt(text, 10);
+    if (n >= 1) return n;
+  }
+  const mText = text.match(/^第\s*(\d{1,4})\s*集$/);
+  if (mText) {
+    const n = parseInt(mText[1], 10);
+    if (n >= 1) return n;
+  }
+  return null;
+}
+
+function isDetailEpisodeGridContainer(container, currentSid) {
+  if (!container || container === document.body || container === document.documentElement) {
+    return false;
+  }
+  const links = container.querySelectorAll('a[href*="/player/"], a[href*="/video/"]');
+  for (const a of links) {
+    if (a.parentElement !== container) continue;
+    if (extractSeriesIdFromUrlString(a.getAttribute("href")) === currentSid) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findLockedDetailEpisodeNumber(target, currentSid) {
+  let node = target;
+  for (
+    let depth = 0;
+    depth < 4 && node && node !== document.body && node !== document.documentElement;
+    depth += 1
+  ) {
+    if (node.tagName === "A" || node.tagName === "INPUT" || node.tagName === "TEXTAREA") {
+      return null;
+    }
+    const epNum = extractEpisodeNumberFromTrigger(node);
+    if (epNum && isDetailEpisodeGridContainer(node.parentElement, currentSid)) {
+      return epNum;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function consumePendingEpisodeHint(seriesId) {
+  if (!pendingEpisodeHint) return null;
+  const hint = pendingEpisodeHint;
+  pendingEpisodeHint = null;
+  if (hint.seriesId === String(seriesId) && Date.now() - hint.ts < 5000 && hint.vidIndex >= 1) {
+    return { vidIndex: hint.vidIndex, time: 0 };
+  }
+  return null;
+}
+
+export function bindPlayTriggerClicks() {
+  if (playTriggersBound) return;
+  playTriggersBound = true;
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (
+        e.defaultPrevented ||
+        e.button !== 0 ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.altKey
+      ) {
+        return;
+      }
+      if (fullPlayer.open) return;
+      const rawTarget = e.target;
+      const target =
+        rawTarget && typeof rawTarget.closest === "function"
+          ? rawTarget
+          : rawTarget && rawTarget.parentElement;
+      if (!target || typeof target.closest !== "function") return;
+      if (target.closest(OWN_UI_SELECTOR)) return;
+
+      const anchor = target.closest("a[href]");
+      if (anchor) {
+        const href = anchor.getAttribute("href") || "";
+        const hrefSid = PLAYER_HREF_RE.test(href) ? extractSeriesIdFromUrlString(href) : null;
+        if (!hrefSid) return;
+
+        const epNum = extractEpisodeNumberFromTrigger(anchor);
+        if (isDetailRoute()) {
+          const detailSid = detectCurrentSeriesId();
+          if (detailSid && hrefSid === detailSid) {
+            e.preventDefault();
+            e.stopPropagation();
+            pendingEpisodeHint = null;
+            openFullPlayer(detailSid, epNum ? { vidIndex: epNum, time: 0 } : null);
+            return;
+          }
+        }
+
+        // Preserve clicked episode index when navigating to /player/<sid>/<vid> from non-detail pages
+        pendingEpisodeHint = epNum
+          ? { seriesId: hrefSid, vidIndex: epNum, ts: Date.now() }
+          : null;
+        return;
+      }
+
+      if (!isDetailRoute()) return;
+      const detailSid = detectCurrentSeriesId();
+      if (!detailSid) return;
+
+      const btn = target.closest("button");
+      if (btn) {
+        const label = (btn.textContent || "").replace(/\s+/g, "").trim();
+        if (DETAIL_PLAY_BUTTON_RE.test(label)) {
+          e.preventDefault();
+          e.stopPropagation();
+          pendingEpisodeHint = null;
+          openFullPlayer(detailSid);
+          return;
+        }
+      }
+
+      const lockedEpNum = findLockedDetailEpisodeNumber(target, detailSid);
+      if (lockedEpNum) {
+        e.preventDefault();
+        e.stopPropagation();
+        pendingEpisodeHint = null;
+        openFullPlayer(detailSid, { vidIndex: lockedEpNum, time: 0 });
+      }
+    },
+    true
+  );
+}
+
 export function maybeAutoOpenFullPlayer() {
-  if (!isDramaRoute()) {
+  if (!isPlayerRoute()) {
     fullPlayer.dismissedSeriesId = null;
     return;
   }
@@ -129,16 +296,18 @@ export function maybeAutoOpenFullPlayer() {
   }
   if (fullPlayer.open) {
     if (fullPlayer.seriesId !== sid) {
-      openFullPlayer(sid);
+      openFullPlayer(sid, consumePendingEpisodeHint(sid));
     }
     return;
   }
   if (fullPlayer.dismissedSeriesId !== sid) {
-    openFullPlayer(sid);
+    openFullPlayer(sid, consumePendingEpisodeHint(sid));
   }
 }
 
 export function hookHistoryNavigation() {
+  if (historyHooked) return;
+  historyHooked = true;
   const wrap = (method) => {
     const orig = history[method];
     if (typeof orig !== "function") return;

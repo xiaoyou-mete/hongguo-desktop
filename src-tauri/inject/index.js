@@ -30,6 +30,7 @@ import { toggleHelpModal } from "./help-modal.js";
 import { onUpdateState, openUpdateModal, syncUpdatePill } from "./updater.js";
 import { bindKeyboardShortcuts, makeHeaderDraggable } from "./shortcuts.js";
 import {
+  bindPlayTriggerClicks,
   hookHistoryNavigation,
   maybeAutoOpenFullPlayer,
   startObserver,
@@ -149,6 +150,7 @@ function boot() {
   applyRootClasses();
   makeHeaderDraggable();
   hookHistoryNavigation();
+  bindPlayTriggerClicks();
   startObserver();
   maybeAutoOpenFullPlayer();
   syncRecommendHint();
