@@ -66,7 +66,7 @@ export function bindKeyboardShortcuts() {
       }
 
       const isBackCombo = IS_MAC
-        ? e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === "ArrowLeft"
+        ? e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === "[" || e.code === "BracketLeft")
         : e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === "ArrowLeft";
       if (isBackCombo && !isTyping && !fullPlayer.open && !historyDrawer.open && !updateUi.open) {
         const helpModal = document.getElementById("hg-shortcut-modal");
